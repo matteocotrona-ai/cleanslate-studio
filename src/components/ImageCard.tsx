@@ -1,6 +1,8 @@
 import { formatBytes } from '../lib/image/metadata'
 import { countByCategory, formatGps, osmUrl, privateFieldCount, verifyBadge } from '../lib/image/pipeline'
+import Collapsible from './Collapsible'
 import CompareView from './CompareView'
+import { CheckIcon, FileIcon } from './Icons'
 import { BlockTable, CATEGORY_IT, MetadataGroups } from './MetadataList'
 import type { ImageItem } from './useImageQueue'
 
@@ -10,8 +12,6 @@ type Props = {
   currentKey: string
   /** Name the cleaned file will be saved with. */
   fileName?: string
-  onClean: () => void
-  onDownload: () => void
   onRemove: () => void
 }
 
@@ -23,7 +23,7 @@ const STATUS_IT = {
   error: 'Errore',
 } as const
 
-export default function ImageCard({ item, currentKey, fileName, onClean, onDownload, onRemove }: Props) {
+export default function ImageCard({ item, currentKey, fileName, onRemove }: Props) {
   const a = item.analysis
   const r = item.result
   const busy = item.status === 'cleaning' || item.status === 'reading'
@@ -36,7 +36,7 @@ export default function ImageCard({ item, currentKey, fileName, onClean, onDownl
           <h2 id={`${item.id}-title`} title={item.name}>{item.name}</h2>
           <span className={`chip chip-${item.status}`}>{STATUS_IT[item.status]}</span>
         </div>
-        <button type="button" className="btn btn-quiet" onClick={onRemove}>Rimuovi</button>
+        <button type="button" className="btn btn-ghost btn-small" onClick={onRemove}>Rimuovi</button>
       </header>
 
       {item.error && (
@@ -47,25 +47,11 @@ export default function ImageCard({ item, currentKey, fileName, onClean, onDownl
 
       {item.status === 'reading' && <p className="muted" role="status">Lettura dei metadati…</p>}
 
-      {(item.srcUrl || r) && (
-        <CompareView key={item.id} beforeUrl={item.srcUrl} afterUrl={r?.url} name={item.name} wipeKey={item.wipeKey} />
-      )}
+      {(item.srcUrl || r) && <CompareView key={item.id} beforeUrl={item.srcUrl} afterUrl={r?.url} name={item.name} />}
 
       {a && (
         <>
-          <RiskStrip item={item} />
-
-          <div className="card-actions">
-            <button type="button" className="btn btn-primary" onClick={onClean} disabled={busy}>
-              {item.status === 'cleaning' ? 'Pulizia in corso…' : r ? 'Pulisci di nuovo' : 'Pulisci foto'}
-            </button>
-            {r && (
-              <button type="button" className="btn btn-proof" onClick={onDownload}>
-                Scarica foto pulita
-              </button>
-            )}
-            {r && <span className="muted file-out mono-name" data-testid="out-name">{fileName ?? r.fileName}</span>}
-          </div>
+          <StatusRow item={item} fileName={r ? fileName ?? r.fileName : undefined} />
 
           {[...item.notes, ...(r?.notes ?? [])].length > 0 && (
             <ul className="notes">
@@ -82,17 +68,71 @@ export default function ImageCard({ item, currentKey, fileName, onClean, onDownl
             </p>
           )}
 
+          <RiskStrip item={item} />
+
           <BeforeAfter item={item} />
 
-          <section className="meta-section" aria-labelledby={`${item.id}-meta`}>
-            <h3 id={`${item.id}-meta`}>Metadati trovati</h3>
+          <Collapsible id={`${item.id}-meta`} title="Metadati trovati" className="meta-section">
             <MetadataGroups meta={a.meta} after={r?.metaAfter} />
-          </section>
+          </Collapsible>
 
-          <BlockTable blocks={a.blocks} removed={r?.removed} reencoded={r?.mode === 'render'} />
+          <Collapsible id={`${item.id}-blocks`} title={`Blocchi del file (${a.blocks.length})`}>
+            <BlockTable blocks={a.blocks} removed={r?.removed} reencoded={r?.mode === 'render'} />
+          </Collapsible>
         </>
       )}
     </article>
+  )
+}
+
+/** One small chip per outcome: GPS, C2PA, verification. */
+function StatusRow({ item, fileName }: { item: ImageItem; fileName?: string }) {
+  const a = item.analysis!
+  const r = item.result
+  const badge = r ? verifyBadge(r) : null
+  const hasC2pa = a.signals.some((s) => s.id === 'c2pa')
+  const c2paLeft = !!r && r.signalsAfter.some((s) => s.id === 'c2pa')
+  const gps: [string, 'risk' | 'done' | 'none'] = !a.meta.gps
+    ? ['Nessun GPS', 'none']
+    : !r
+      ? ['GPS presente', 'risk']
+      : r.metaAfter.gps
+        ? ['GPS ancora presente', 'risk']
+        : ['GPS rimosso', 'done']
+  const c2pa: [string, 'risk' | 'done' | 'none'] = !hasC2pa
+    ? ['Nessun C2PA', 'none']
+    : !r
+      ? ['C2PA presente', 'risk']
+      : c2paLeft
+        ? ['C2PA ancora presente', 'risk']
+        : ['C2PA rimosso', 'done']
+  return (
+    <div className="status-row">
+      <ul className="status-chips" aria-label="Stato della foto">
+        {[gps, c2pa].map(([label, kind]) => (
+          <li key={label}>
+            <span className={`status-chip is-${kind}`}>
+              {kind === 'done' && <CheckIcon />}
+              {label}
+            </span>
+          </li>
+        ))}
+        {badge && (
+          <li>
+            <span className="status-chip is-verified" role="status" data-testid="verify-badge">
+              <CheckIcon />
+              {badge}
+            </span>
+          </li>
+        )}
+      </ul>
+      {fileName && (
+        <span className="out-name" data-testid="out-name" title="Nome del file pulito">
+          <FileIcon size={14} />
+          {fileName}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -171,14 +211,7 @@ function BeforeAfter({ item }: { item: ImageItem }) {
 
   return (
     <section className="report" aria-labelledby={`${item.id}-report`}>
-      <div className="report-head">
-        <h3 id={`${item.id}-report`}>Prima e dopo</h3>
-        {badge && (
-          <span className="verify verify-ok" role="status" data-testid="verify-badge">
-            {badge}
-          </span>
-        )}
-      </div>
+      <h3 id={`${item.id}-report`} className="section-title">Prima e dopo</h3>
       {leftovers && (
         <div className="alert alert-leak" role="alert" data-testid="verify-leftovers">
           <strong>Verifica non superata:</strong> nel file pulito si leggono ancora

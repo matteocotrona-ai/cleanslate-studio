@@ -145,6 +145,7 @@ try {
   const zipBytes = await download(page, page.getByRole('button', { name: 'Scarica tutte (ZIP)' }), path.join(work, 'all.zip'))
   const entries = Object.keys(unzipSync(new Uint8Array(zipBytes)))
   check(entries.length === 4 && entries.every((e) => /-clean\./.test(e)), `ZIP: ${entries.length} entries (${entries.join(', ')})`)
+  await page.getByRole('button', { name: 'Impostazioni' }).click()
   await page.getByLabel('Nome file neutro').check()
   check((await page.getByTestId('out-name').innerText()).startsWith('foto-pulita-'), 'neutral name shown on the card')
   const zip2 = await download(page, page.getByRole('button', { name: 'Scarica tutte (ZIP)' }), path.join(work, 'all-neutral.zip'))
@@ -164,6 +165,7 @@ try {
   await pb.getByTestId('image-input').setInputFiles(FIX('gps.jpg'))
   await pb.getByTestId('gps-row').waitFor()
   await pb.getByRole('switch', { name: 'Pixel intatti' }).click()
+  await pb.getByRole('button', { name: 'Impostazioni' }).click()
   await pb.getByRole('radio', { name: 'Bilanciato' }).click()
   await pb.getByRole('button', { name: 'Pulisci foto' }).click()
   await pb.getByText('Ricodificati', { exact: true }).waitFor({ timeout: 20_000 })
@@ -237,6 +239,7 @@ try {
   }
   // Converting again must still work (heic2any's shared worker used to fail after some files).
   await pg.locator('.queue-item', { hasText: 'sample.heic' }).first().click()
+  await pg.getByRole('button', { name: 'Impostazioni' }).click()
   await pg.getByLabel("Mantieni il profilo colore (ICC)").check()
   await pg.getByRole('button', { name: 'Pulisci di nuovo' }).click()
   await pg.waitForFunction(

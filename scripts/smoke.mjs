@@ -19,6 +19,7 @@ mkdirSync(SHOTS, { recursive: true })
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'mobile', width: 390, height: 844 },
+  { name: 'narrow', width: 360, height: 740 },
 ]
 const THEMES = (process.env.THEMES ?? 'dark,light').split(',')
 
@@ -33,6 +34,39 @@ const check = (cond, msg) => {
 
 async function noHorizontalScroll(page) {
   return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+}
+
+/** WCAG contrast ratios of the theme tokens, read from the computed custom properties. */
+async function tokenContrast(page) {
+  return page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement)
+    const rgb = (name) => {
+      const probe = document.createElement('span')
+      probe.style.color = css.getPropertyValue(name).trim()
+      document.body.appendChild(probe)
+      const m = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+      probe.remove()
+      return m.slice(0, 3)
+    }
+    const lum = (c) => {
+      const [r, g, b] = c.map((v) => {
+        v /= 255
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const ratio = (a, b) => {
+      const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p)
+      return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100
+    }
+    return {
+      textOnBg: ratio('--text', '--bg'),
+      mutedOnPanel: ratio('--muted', '--panel'),
+      accentOnPanel: ratio('--accent', '--panel'),
+      okOnPanel: ratio('--ok', '--panel'),
+      onAccentFill: ratio('--on-accent', '--accent-fill'),
+    }
+  })
 }
 
 const browser = await chromium.launch()
@@ -60,6 +94,25 @@ try {
       await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' })
       await page.getByText('Nessuna foto.').waitFor()
       check((await page.locator('html').getAttribute('data-theme')) === theme, `theme is ${theme}`)
+      check(await page.locator('.action-bar').isVisible(), 'action bar visible')
+      check(
+        (await page.locator('.action-bar').getByRole('button', { name: 'Pulisci tutte' }).count()) === 1,
+        'action bar holds "Pulisci tutte"',
+      )
+      if (vp.name === 'narrow') {
+        const sw = await page.evaluate(() => document.documentElement.scrollWidth)
+        check(sw <= 360, `no horizontal scroll at 360px (scrollWidth ${sw})`)
+      }
+      if (vp.name === 'desktop') {
+        const k = await tokenContrast(page)
+        check(k.textOnBg >= 4.5, `contrast --text on --bg ${k.textOnBg}`)
+        check(k.mutedOnPanel >= 4.5, `contrast --muted on --panel ${k.mutedOnPanel}`)
+        // Violet text is --ok (verified state); white labels sit on --accent-fill. The pinned dark --accent
+        // (#8b5cf6, 4.34:1 on #141418) is only used for non-text UI (focus ring), so 3:1 applies there.
+        check(k.accentOnPanel >= (theme === 'light' ? 4.5 : 3), `contrast --accent on --panel ${k.accentOnPanel}`)
+        check(k.okOnPanel >= 4.5, `contrast --ok on --panel ${k.okOnPanel}`)
+        check(k.onAccentFill >= 4.5, `contrast --on-accent on --accent-fill ${k.onAccentFill}`)
+      }
       await page.screenshot({ path: path.join(SHOTS, `${tag}-0-empty.png`), fullPage: false })
 
       // Photo flow
@@ -85,12 +138,17 @@ try {
       await page.waitForTimeout(1300) // let the wipe finish
       await page.screenshot({ path: path.join(SHOTS, `${tag}-2-clean.png`), fullPage: true })
       check(await noHorizontalScroll(page), 'no horizontal scroll (Foto)')
+      if (vp.name === 'narrow') {
+        const sw = await page.evaluate(() => document.documentElement.scrollWidth)
+        check(sw <= 360, `no horizontal scroll at 360px with a cleaned photo (scrollWidth ${sw})`)
+      }
 
       if (vp.name === 'desktop' && theme === THEMES[0]) {
         // Anti-recognition (canvas) path, then back to the default.
         await page.getByRole('switch', { name: 'Pixel intatti' }).click()
         check(await page.getByTestId('stale-note').isVisible(), 'stale note after switching Pixel intatti off')
         check(await page.getByText('Da aggiornare').isVisible(), 'stale chip in the queue')
+        await page.getByRole('button', { name: 'Impostazioni' }).click()
         await page.getByRole('radio', { name: 'Massimo' }).click()
         await page.getByRole('button', { name: 'Pulisci di nuovo' }).click()
         await page.getByText('Ricodificati', { exact: true }).waitFor({ timeout: 15_000 })

@@ -1,7 +1,8 @@
+import Collapsible from './Collapsible'
+
 export default function TransparencyPanel() {
   return (
-    <details className="transparency">
-      <summary>Come funziona e quali sono i limiti reali</summary>
+    <Collapsible id="transparency-body" title="Come funziona e quali sono i limiti reali" level={2} className="transparency">
       <div className="transparency-body">
         <section>
           <h3>Dove avviene il lavoro</h3>
@@ -52,6 +53,6 @@ export default function TransparencyPanel() {
           </p>
         </section>
       </div>
-    </details>
+    </Collapsible>
   )
 }

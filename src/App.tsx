@@ -2,6 +2,7 @@ import { Component, useState } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
 import Header from './components/Header'
 import type { Tab } from './components/Header'
+import { CloseIcon } from './components/Icons'
 import ImageStudio from './components/ImageStudio'
 import TextStudio from './components/TextStudio'
 import { SessionProvider, useSession } from './state/session'
@@ -39,7 +40,7 @@ function Toasts() {
         <div key={t.id} className={`toast toast-${t.kind}`}>
           <span>{t.text}</span>
           <button type="button" className="toast-close" onClick={() => dismiss(t.id)} aria-label="Chiudi avviso">
-            ×
+            <CloseIcon />
           </button>
         </div>
       ))}

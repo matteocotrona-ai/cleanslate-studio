@@ -6,8 +6,11 @@ import { loadImageSettings, saveImageSettings } from '../state/imageSettings'
 import { settingsKey } from '../state/imageSettings'
 import type { ImageSettings } from '../state/imageSettings'
 import { useSession } from '../state/session'
+import ActionBar, { BarLabel } from './ActionBar'
+import Collapsible from './Collapsible'
+import { ArchiveIcon, DownloadIcon, LayersIcon, SparkIcon, UploadIcon } from './Icons'
 import ImageCard from './ImageCard'
-import SettingsPanel from './SettingsPanel'
+import SettingsPanel, { PixelSwitch } from './SettingsPanel'
 import TransparencyPanel from './TransparencyPanel'
 import { useImageQueue } from './useImageQueue'
 import type { ImageItem } from './useImageQueue'
@@ -97,6 +100,11 @@ export default function ImageStudio({ active }: { active: boolean }) {
     if (selected === id) setSelected(null)
   }
 
+  const busy = !!current && (current.status === 'cleaning' || current.status === 'reading')
+  const cleanLabel = current?.status === 'cleaning' ? 'Pulizia in corso…' : current?.result ? 'Pulisci di nuovo' : 'Pulisci foto'
+  const multi = cleanable.length >= 2
+  const zipLabel = zipping ? 'Creazione ZIP…' : 'Scarica tutte (ZIP)'
+
   return (
     <div
       className={`studio image-studio ${dragOver ? 'is-dragover' : ''}`}
@@ -115,73 +123,71 @@ export default function ImageStudio({ active }: { active: boolean }) {
         add([...e.dataTransfer.files])
       }}
     >
-      <aside className="slate">
-        <div className="dropzone" aria-describedby={dropHelp}>
+      <div className="dropzone" aria-describedby={dropHelp}>
+        <span className="dropzone-icon" aria-hidden="true">
+          <UploadIcon />
+        </span>
+        <div className="dropzone-text">
           <p className="drop-title">Trascina le foto qui</p>
           <p id={dropHelp} className="help">
             Oppure incollale con Ctrl+V. JPEG, PNG, WebP e HEIC, fino a 80 MB l'una. Restano sul tuo dispositivo.
           </p>
-          <button type="button" className="btn btn-primary" onClick={() => inputRef.current?.click()}>
-            Scegli file
-          </button>
-          <input
-            ref={inputRef}
-            type="file"
-            accept={ACCEPT}
-            multiple
-            className="visually-hidden-input"
-            aria-label="Scegli foto da pulire"
-            data-testid="image-input"
-            onChange={(e) => {
-              add([...(e.target.files ?? [])])
-              e.target.value = ''
-            }}
-          />
         </div>
+        <button type="button" className="btn" onClick={() => inputRef.current?.click()}>
+          Scegli file
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept={ACCEPT}
+          multiple
+          className="visually-hidden-input"
+          aria-label="Scegli foto da pulire"
+          data-testid="image-input"
+          onChange={(e) => {
+            add([...(e.target.files ?? [])])
+            e.target.value = ''
+          }}
+        />
+      </div>
 
+      <Collapsible
+        id="image-settings"
+        title="Impostazioni"
+        level={2}
+        className="settings-panel"
+        lead={<PixelSwitch value={settings} onChange={setSettings} />}
+      >
         <SettingsPanel value={settings} onChange={setSettings} />
+      </Collapsible>
 
-        {items.length > 0 && (
-          <section className="queue" aria-labelledby="queue-title">
-            <h2 id="queue-title" className="panel-title">Foto in lavorazione ({items.length})</h2>
-            <ul className="queue-list">
-              {items.map((it) => (
-                <li key={it.id}>
-                  <button
-                    type="button"
-                    className={`queue-item ${current?.id === it.id ? 'is-current' : ''}`}
-                    aria-current={current?.id === it.id ? 'true' : undefined}
-                    onClick={() => setSelected(it.id)}
-                  >
-                    <span className="thumb" aria-hidden="true">
-                      {(it.result?.url ?? it.srcUrl) && <img src={it.result?.url ?? it.srcUrl} alt="" />}
-                      {it.wipeKey > 0 && <span key={it.wipeKey} className="wipe-band" />}
-                    </span>
-                    <span className="queue-name">{it.name}</span>
-                    {it.result && it.status === 'clean' && it.result.settingsKey !== settingsKey(settings, it.analysis?.format) ? (
-                      <span className="chip chip-ready">Da aggiornare</span>
-                    ) : (
-                      <span className={`chip chip-${it.status}`}>{QUEUE_STATUS[it.status]}</span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <div className="queue-actions">
-              {cleanable.length >= 2 && (
-                <button type="button" className="btn btn-primary" onClick={() => void cleanAll(settings)}>
-                  Pulisci tutte
+      {items.length > 0 && (
+        <section className="queue" aria-labelledby="queue-title">
+          <h2 id="queue-title" className="section-title">Foto in lavorazione ({items.length})</h2>
+          <ul className="queue-list">
+            {items.map((it) => (
+              <li key={it.id}>
+                <button
+                  type="button"
+                  className={`queue-item ${current?.id === it.id ? 'is-current' : ''}`}
+                  aria-current={current?.id === it.id ? 'true' : undefined}
+                  onClick={() => setSelected(it.id)}
+                >
+                  <span className="thumb" aria-hidden="true">
+                    {(it.result?.url ?? it.srcUrl) && <img src={it.result?.url ?? it.srcUrl} alt="" />}
+                  </span>
+                  <span className="queue-name" title={it.name}>{it.name}</span>
+                  {it.result && it.status === 'clean' && it.result.settingsKey !== settingsKey(settings, it.analysis?.format) ? (
+                    <span className="chip chip-ready">Da aggiornare</span>
+                  ) : (
+                    <span className={`chip chip-${it.status}`}>{QUEUE_STATUS[it.status]}</span>
+                  )}
                 </button>
-              )}
-              {cleaned.length >= 2 && (
-                <button type="button" className="btn btn-proof" onClick={() => void downloadZip()} disabled={zipping}>
-                  {zipping ? 'Creazione ZIP…' : 'Scarica tutte (ZIP)'}
-                </button>
-              )}
-            </div>
-          </section>
-        )}
-      </aside>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="workbench" aria-label="Foto selezionata" ref={workbenchRef}>
         {current ? (
@@ -190,8 +196,6 @@ export default function ImageStudio({ active }: { active: boolean }) {
             item={current}
             currentKey={settingsKey(settings, current.analysis?.format)}
             fileName={current.result ? fileNameFor(current) : undefined}
-            onClean={() => void clean(current.id, settings)}
-            onDownload={() => void download(current)}
             onRemove={() => onRemove(current.id)}
           />
         ) : (
@@ -203,6 +207,62 @@ export default function ImageStudio({ active }: { active: boolean }) {
       </section>
 
       <TransparencyPanel />
+
+      {active && (
+        <ActionBar
+          summary={
+            <>
+              <span className="summary-main">{items.length} foto in coda</span>
+              {cleaned.length > 0 && <span className="summary-sub">{cleaned.length} {cleaned.length === 1 ? 'pulita' : 'pulite'}</span>}
+            </>
+          }
+        >
+          <div className="action-group">
+            <button
+              type="button"
+              className={`btn ${multi ? 'btn-ghost' : 'btn-primary'}`}
+              onClick={() => current && void clean(current.id, settings)}
+              disabled={!current?.analysis || busy}
+              aria-label={cleanLabel}
+            >
+              <SparkIcon />
+              <BarLabel full={cleanLabel} short={current?.status === 'cleaning' ? 'In corso…' : 'Pulisci'} />
+            </button>
+            <button
+              type="button"
+              className={`btn ${multi ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => void cleanAll(settings)}
+              disabled={!multi}
+              aria-label="Pulisci tutte"
+            >
+              <LayersIcon />
+              <BarLabel full="Pulisci tutte" short="Tutte" />
+            </button>
+          </div>
+          <div className="action-group">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => current && void download(current)}
+              disabled={!current?.result}
+              aria-label="Scarica foto pulita"
+            >
+              <DownloadIcon />
+              <BarLabel full="Scarica foto pulita" short="Scarica" />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => void downloadZip()}
+              disabled={cleaned.length < 2 || zipping}
+              aria-label={zipLabel}
+            >
+              <ArchiveIcon />
+              <BarLabel full={zipLabel} short="ZIP" />
+            </button>
+          </div>
+        </ActionBar>
+      )}
     </div>
   )
 }

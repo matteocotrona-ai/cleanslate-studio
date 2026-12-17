@@ -5,14 +5,12 @@ type Props = {
   beforeUrl?: string
   afterUrl?: string
   name: string
-  /** > 0 after a clean: mounts the one-shot wipe band. */
-  wipeKey: number
 }
 
 type Mode = 'slider' | 'side'
 const ZOOMS = [1, 2, 4] as const
 
-export default function CompareView({ beforeUrl, afterUrl, name, wipeKey }: Props) {
+export default function CompareView({ beforeUrl, afterUrl, name }: Props) {
   const [mode, setMode] = useState<Mode>('slider')
   const [zoom, setZoom] = useState<(typeof ZOOMS)[number]>(1)
   const [pos, setPos] = useState(50)
@@ -66,7 +64,6 @@ export default function CompareView({ beforeUrl, afterUrl, name, wipeKey }: Prop
     const { naturalWidth: w, naturalHeight: h } = e.currentTarget
     if (w && h) setAspect(w / h)
   }
-  const wipe = wipeKey > 0 ? <span key={wipeKey} className="wipe-band" aria-hidden="true" /> : null
   // HEIC originals cannot be shown by most browsers: then only the converted result is shown.
   const hasAfter = !!afterUrl && !broken
   const single = broken ? afterUrl : beforeUrl
@@ -145,7 +142,6 @@ export default function CompareView({ beforeUrl, afterUrl, name, wipeKey }: Prop
                 </div>
               </>
             )}
-            {wipe}
           </div>
         </div>
       )}
@@ -165,7 +161,6 @@ export default function CompareView({ beforeUrl, afterUrl, name, wipeKey }: Prop
             <div className="compare-stage" ref={right} onScroll={() => sync('r')}>
               <div className="compare-canvas" style={canvasStyle}>
                 <img src={afterUrl} alt={`${name}, versione pulita`} draggable={false} />
-                {wipe}
               </div>
             </div>
           </figure>

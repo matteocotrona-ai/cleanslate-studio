@@ -33,7 +33,6 @@ export function MetadataGroups({ meta, after }: Props) {
                 <div
                   key={`${f.key}-${i}`}
                   className={`meta-row ${f.sensitive ? 'is-sensitive' : ''} ${gone ? 'is-gone' : ''}`}
-                  style={{ '--i': i } as React.CSSProperties}
                 >
                   <dt>{f.label}</dt>
                   <dd>
@@ -62,8 +61,7 @@ export function BlockTable({ blocks, removed, reencoded }: { blocks: Block[]; re
     return removedAt.has(b.offset) ? { gone: true, text: 'Rimosso' } : { gone: false, text: 'Mantenuto' }
   }
   return (
-    <details className="blocks">
-      <summary>Blocchi del file ({blocks.length})</summary>
+    <div className="blocks">
       <div className="table-wrap">
         <table>
           <thead>
@@ -94,6 +92,6 @@ export function BlockTable({ blocks, removed, reencoded }: { blocks: Block[]; re
           </tbody>
         </table>
       </div>
-    </details>
+    </div>
   )
 }

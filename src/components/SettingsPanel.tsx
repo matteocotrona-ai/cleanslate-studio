@@ -15,57 +15,62 @@ const PRESET_ORDER: { id: PresetId; label: string; title: string }[] = [
 
 const fmt = (n: number, digits = 1) => n.toLocaleString('it-IT', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 
+/** "Pixel intatti" switch with its explanation; lives outside the collapsible settings. */
+export function PixelSwitch({ value, onChange }: Props) {
+  const helpId = useId()
+  return (
+    <div className={`pixel-switch ${value.pixelIntact ? 'is-on' : ''}`}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={value.pixelIntact}
+        aria-describedby={helpId}
+        className="switch"
+        onClick={() => onChange({ ...value, pixelIntact: !value.pixelIntact })}
+      >
+        <span className="switch-track" aria-hidden="true">
+          <span className="switch-thumb" />
+        </span>
+        <span className="switch-label">Pixel intatti</span>
+      </button>
+      <p id={helpId} className="help">
+        {value.pixelIntact
+          ? 'Rimuove solo i metadati. I pixel restano identici bit per bit, nessuna ricompressione.'
+          : "Ricodifica l'immagine e applica le trasformazioni anti-riconoscimento scelte."}
+      </p>
+    </div>
+  )
+}
+
 export default function SettingsPanel({ value, onChange }: Props) {
   const set = (patch: Partial<ImageSettings>) => onChange({ ...value, ...patch })
   const setPixel = (patch: Partial<PixelOptions>) => set({ preset: 'custom', pixel: { ...value.pixel, ...patch } })
   const p = value.pixel
-  const helpId = useId()
 
   return (
-    <section className="settings" aria-labelledby="settings-title">
-      <h2 id="settings-title" className="panel-title">Impostazioni</h2>
-
-      <div className={`pixel-switch ${value.pixelIntact ? 'is-on' : ''}`}>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={value.pixelIntact}
-          aria-describedby={helpId}
-          className="switch"
-          onClick={() => set({ pixelIntact: !value.pixelIntact })}
-        >
-          <span className="switch-track" aria-hidden="true">
-            <span className="switch-thumb" />
-          </span>
-          <span className="switch-label">Pixel intatti</span>
-        </button>
-        <p id={helpId} className="help">
-          {value.pixelIntact
-            ? 'Rimuove solo i metadati. I pixel restano identici bit per bit, nessuna ricompressione.'
-            : "Ricodifica l'immagine e applica le trasformazioni anti-riconoscimento scelte."}
-        </p>
-      </div>
-
-      {value.pixelIntact && (
+    <div className="settings">
+      <div className="settings-checks">
+        {value.pixelIntact && (
+          <Check
+            label="Mantieni l'orientamento"
+            help="Conserva solo il tag di rotazione delle foto JPEG, così la foto non appare girata. Non contiene dati personali."
+            checked={value.keepOrientation}
+            onChange={(v) => set({ keepOrientation: v })}
+          />
+        )}
         <Check
-          label="Mantieni l'orientamento"
-          help="Conserva solo il tag di rotazione delle foto JPEG, così la foto non appare girata. Non contiene dati personali."
-          checked={value.keepOrientation}
-          onChange={(v) => set({ keepOrientation: v })}
+          label="Mantieni il profilo colore (ICC)"
+          help="Senza profilo colore, le foto Display P3 (es. iPhone) possono apparire leggermente meno sature. Il profilo può indicare il modello di dispositivo."
+          checked={value.keepICC}
+          onChange={(v) => set({ keepICC: v })}
         />
-      )}
-      <Check
-        label="Mantieni il profilo colore (ICC)"
-        help="Senza profilo colore, le foto Display P3 (es. iPhone) possono apparire leggermente meno sature. Il profilo può indicare il modello di dispositivo."
-        checked={value.keepICC}
-        onChange={(v) => set({ keepICC: v })}
-      />
-      <Check
-        label="Nome file neutro"
-        help="Salva come foto-pulita-1.jpg, foto-pulita-2.jpg… invece del nome originale, che spesso contiene data e ora dello scatto (es. IMG_20240512_143522)."
-        checked={value.neutralName}
-        onChange={(v) => set({ neutralName: v })}
-      />
+        <Check
+          label="Nome file neutro"
+          help="Salva come foto-pulita-1.jpg, foto-pulita-2.jpg… invece del nome originale, che spesso contiene data e ora dello scatto (es. IMG_20240512_143522)."
+          checked={value.neutralName}
+          onChange={(v) => set({ neutralName: v })}
+        />
+      </div>
 
       {!value.pixelIntact && (
         <div className="anti">
@@ -186,7 +191,7 @@ export default function SettingsPanel({ value, onChange }: Props) {
       )}
 
       <p className="help note">Le foto HEIC vengono sempre convertite in JPEG: in quel caso i pixel vengono ricodificati.</p>
-    </section>
+    </div>
   )
 }
 
