@@ -124,6 +124,12 @@ try {
       await page.screenshot({ path: path.join(SHOTS, `${tag}-3-text.png`), fullPage: true })
       check(await noHorizontalScroll(page), 'no horizontal scroll (Testo)')
 
+      const piiActive = page.locator('fieldset', { hasText: 'Dati sensibili' }).getByLabel('Attivo')
+      await piiActive.uncheck()
+      check(await page.getByTestId('text-stale').isVisible(), 'stale message after toggling PII')
+      await piiActive.check()
+      check((await page.getByTestId('text-stale').count()) === 0, 'stale message gone with the run settings back')
+
       await page.getByRole('radio', { name: 'Differenze' }).click()
       check(await page.locator('.diff del').first().isVisible(), 'diff view shows removals')
 
