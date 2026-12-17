@@ -1,7 +1,7 @@
 // Smoke test for the built UI. Usage:
 //   npm run build && npx vite preview --port 4173 &   (or npx vite --port 5173)
 //   BASE_URL=http://localhost:4173/ SHOTS=/path/to/dir node scripts/smoke.mjs
-// Playwright is resolved from the global install (not a project dependency).
+// Playwright is a devDependency; on a fresh clone run `npx playwright install chromium` once.
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { mkdirSync } from 'node:fs'
