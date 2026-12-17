@@ -101,3 +101,65 @@ describe('errors', () => {
     expect(() => inspect(b)).toThrow(CorruptFileError)
   })
 })
+
+describe('inspect edge cases (task 3)', () => {
+  const cat = (a: Uint8Array, b: Uint8Array) => {
+    const o = new Uint8Array(a.length + b.length)
+    o.set(a, 0)
+    o.set(b, a.length)
+    return o
+  }
+  const ftyp = (brands: string[]) => {
+    const body = ['heic', ...brands].map((s) => [...s].map((c) => c.charCodeAt(0))).flat()
+    return new Uint8Array([0, 0, 0, 8 + 4 + body.length, 0x66, 0x74, 0x79, 0x70, ...body])
+  }
+
+  it('jpeg without EOI: scan runs to EOF, truncated flag, no throw', () => {
+    const buf = load('gps.jpg')
+    const cut = buf.slice(0, buf.length - 2) // drop EOI
+    const r = inspect(cut)
+    expect(r.truncated).toBe(true)
+    expect(r.blocks.reduce((s, b) => s + b.length, 0)).toBe(cut.length)
+    expect(r.blocks[r.blocks.length - 1]?.category).toBe('image')
+    expect(inspect(buf).truncated).toBeUndefined()
+  })
+  it('jpeg scan cut mid-way is not fatal', () => {
+    const buf = load('gps.jpg')
+    const r = inspect(buf.slice(0, buf.length - 40))
+    expect(r.truncated).toBe(true)
+  })
+  it('jpeg truncated segment header still throws', () => {
+    expect(() => inspect(load('gps.jpg').slice(0, 30))).toThrow(CorruptFileError)
+  })
+  it('heic detection rejects avif/avis among compatible brands', () => {
+    expect(detectFormat(ftyp(['mif1']))).toBe('heic')
+    expect(detectFormat(ftyp(['mif1', 'avif']))).toBe(null)
+    expect(detectFormat(ftyp(['mif1', 'avis']))).toBe(null)
+  })
+  it('png rendering chunks are structure', () => {
+    const png = load('plain.png')
+    const mk = (type: string) => {
+      const out = new Uint8Array(12)
+      out[3] = 0
+      for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i)
+      return out // bad CRC, non-fatal
+    }
+    for (const t of ['bKGD', 'cICP', 'cLLi', 'mDCv', 'sPLT', 'hIST']) {
+      const iend = png.length - 12
+      const b = cat(cat(png.slice(0, iend), mk(t)), png.slice(iend))
+      expect(inspect(b).blocks.find((x) => x.kind === t)?.category).toBe('structure')
+    }
+  })
+  it('png bad CRC is non-fatal', () => {
+    const png = load('ai.png').slice()
+    const bl = inspect(png).blocks
+    const t = bl.find((b) => b.kind === 'tEXt')!
+    png[t.offset + t.length - 1] ^= 0xff
+    const r = inspect(png)
+    expect(r.blocks.find((b) => b.offset === t.offset)?.crcOk).toBe(false)
+  })
+  it('trailer after EOI is an other block', () => {
+    const b = cat(load('gps.jpg'), new Uint8Array([1, 2, 3, 4]))
+    expect((() => { const bl = inspect(b).blocks; return bl[bl.length - 1] })()).toMatchObject({ kind: 'TRAILER', category: 'other', length: 4 })
+  })
+})

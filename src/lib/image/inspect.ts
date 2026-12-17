@@ -34,15 +34,33 @@ export function detectFormat(b: Uint8Array): Format | null {
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg'
   if (b.length >= 8 && u32be(b, 0) === 0x89504e47 && u32be(b, 4) === 0x0d0a1a0a) return 'png'
   if (b.length >= 12 && ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WEBP') return 'webp'
-  if (b.length >= 12 && ascii(b, 4, 4) === 'ftyp' && HEIC_BRANDS.has(ascii(b, 8, 4))) return 'heic'
+  if (b.length >= 12 && ascii(b, 4, 4) === 'ftyp' && HEIC_BRANDS.has(ascii(b, 8, 4))) {
+    // AVIF files may list a HEIF brand among the compatible brands: not HEIC.
+    const boxEnd = Math.min(b.length, Math.max(16, u32be(b, 0)))
+    for (let o = 16; o + 4 <= boxEnd; o += 4) {
+      const brand = ascii(b, o, 4)
+      if (brand === 'avif' || brand === 'avis') return null
+    }
+    return 'heic'
+  }
   return null
 }
 
-export function inspect(b: Uint8Array): { format: Format; blocks: Block[] } {
+export interface InspectResult {
+  format: Format
+  blocks: Block[]
+  /** JPEG only: the file has no EOI (scan runs to EOF). */
+  truncated?: boolean
+}
+
+export function inspect(b: Uint8Array): InspectResult {
   const format = detectFormat(b)
   if (!format) throw new UnsupportedFormatError()
   switch (format) {
-    case 'jpeg': return { format, blocks: inspectJpeg(b) }
+    case 'jpeg': {
+      const { blocks, truncated } = inspectJpeg(b)
+      return truncated ? { format, blocks, truncated: true } : { format, blocks }
+    }
     case 'png': return { format, blocks: inspectPng(b) }
     case 'webp': return { format, blocks: inspectWebp(b) }
     default: return { format, blocks: [] }
@@ -70,12 +88,13 @@ function jpegApp(b: Uint8Array, marker: number, dataOff: number): { category: Ca
   return { category: 'other', label: `${kind}` }
 }
 
-function inspectJpeg(b: Uint8Array): Block[] {
+function inspectJpeg(b: Uint8Array): { blocks: Block[]; truncated: boolean } {
   const blocks: Block[] = []
   const len = b.length
   blocks.push({ kind: 'SOI', label: 'Inizio immagine (SOI)', offset: 0, length: 2, category: 'structure' })
   let pos = 2
   let sawEoi = false
+  let sawSos = false
   while (pos < len) {
     if (b[pos] !== 0xff) throw new CorruptFileError()
     const start = pos
@@ -100,7 +119,7 @@ function inspectJpeg(b: Uint8Array): Block[] {
       // SOS: header + entropy-coded data up to the next real marker
       let p = end
       for (;;) {
-        if (p + 1 >= len) throw new CorruptFileError()
+        if (p + 1 >= len) { p = len; break }
         if (b[p] === 0xff) {
           const m = b[p + 1]
           if (m === 0x00 || (m >= 0xd0 && m <= 0xd7) || m === 0xff) { p += m === 0xff ? 1 : 2; continue }
@@ -109,6 +128,7 @@ function inspectJpeg(b: Uint8Array): Block[] {
         p++
       }
       end = p
+      sawSos = true
       blocks.push({ kind: 'SOS', label: 'Dati immagine (scan)', offset: start, length: end - start, category: 'image' })
       pos = end
       continue
@@ -130,14 +150,15 @@ function inspectJpeg(b: Uint8Array): Block[] {
     blocks.push({ kind, label, offset: start, length: end - start, category })
     pos = end
   }
-  if (!sawEoi) throw new CorruptFileError()
+  if (!sawEoi && !sawSos) throw new CorruptFileError()
   if (pos < len) blocks.push({ kind: 'TRAILER', label: 'Dati dopo la fine immagine', offset: pos, length: len - pos, category: 'other' })
-  return blocks
+  return { blocks, truncated: !sawEoi }
 }
 
 // ---------- PNG ----------
 
-const PNG_STRUCT = new Set(['IHDR', 'PLTE', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'sBIT', 'pHYs', 'acTL', 'fcTL'])
+const PNG_STRUCT = new Set(['IHDR', 'PLTE', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'sBIT', 'pHYs', 'acTL', 'fcTL',
+  'bKGD', 'cICP', 'cLLi', 'mDCv', 'sPLT', 'hIST'])
 
 let crcTable: Uint32Array | null = null
 function crc32(b: Uint8Array, start: number, end: number): number {
