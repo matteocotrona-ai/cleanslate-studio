@@ -138,8 +138,48 @@ describe('humanize', () => {
   })
   it('varies parallel openings', () => {
     const t = 'Il cane corre. Il gatto salta. Il topo dorme. Il pesce nuota nel lago.'
-    const out = humanize(t, opts({ level: 'strong' }))
+    const out = humanize(t, opts({ level: 'strong', register: 'casual' }))
     expect(out.changes.some(c => c.type === 'parallel')).toBe(true)
+  })
+})
+
+describe('humanize safety (fix round 1)', () => {
+  const seeds = [1, 2, 3, 4, 5, 6, 7, 8]
+  const bal = (s: string, a: string, b: string) => (s.split(a).length - 1) === (s.split(b).length - 1)
+  const long = (q: string) => Array.from({ length: 6 }, () => q).join(' ')
+  const cases = [
+    'Il cliente ha detto "non lo faremo mai, ma ci penseremo ancora una volta" prima di uscire.',
+    'Il cliente ha detto «non lo faremo mai, ma ci penseremo ancora una volta» prima di uscire.',
+    'Il cliente ha detto “non lo faremo mai; ma ci penseremo e il gatto dorme” prima di uscire.',
+    'The client said "we will never do it, but we will think about it once more" before leaving.',
+    'The client said “we will never do it, but the team will think about it” before leaving.',
+  ]
+  it.each(cases)('quoted splits never happen: %s', q => {
+    for (const seed of seeds) for (const level of ['moderate', 'strong'] as const) {
+      const out = humanize(long(q), opts({ seed, level, register: 'natural' })).text
+      const quoted = /[«“"][^»”"]+[»”"]/.exec(q)![0]
+      expect(out.split(quoted).length).toBe(7)
+      expect(bal(out, '«', '»')).toBe(true)
+      expect(bal(out, '“', '”')).toBe(true)
+      expect((out.match(/"/g) ?? []).length % 2).toBe(0)
+    }
+  })
+  it('ecc. e never yields ".."', () => {
+    const t = Array.from({ length: 5 }, () => 'Ha comprato frutta, verdura, pane, latte, uova, formaggio, ecc. e poi ha chiuso il negozio e se ne è andato a casa stanco morto.').join(' ')
+    for (const seed of seeds) expect(humanize(t, opts({ seed })).text).not.toMatch(/\.\./)
+  })
+  it('decimals are never split', () => {
+    const t = Array.from({ length: 5 }, () => 'Il valore è salito di 3.5 punti e poi di 3,5 punti nel periodo successivo, mentre il resto del mercato è rimasto stabile per tutta la durata.').join(' ')
+    for (const seed of seeds) {
+      const out = humanize(t, opts({ seed })).text
+      expect(out).not.toMatch(/\d\. \d|\d, \d\./)
+      expect(out).toContain('3.5')
+      expect(out).toContain('3,5')
+    }
+  })
+  it('natural produces no parallel changes', () => {
+    const t = 'Il cane corre. Il gatto salta. Il topo dorme. Il pesce nuota nel lago.'
+    for (const seed of seeds) expect(humanize(t, opts({ seed, register: 'natural' })).changes.some(c => c.type === 'parallel')).toBe(false)
   })
 })
 

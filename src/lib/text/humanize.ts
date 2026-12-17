@@ -146,7 +146,21 @@ const SAFE_NEXT = new Set(
 )
 type SplitPoint = { at: number; len: number; head: string; tailPrefix: string }
 
+const ABBR_TAIL = /(?:^|\s)(?:e\.g|i\.e|\p{L}{1,4})\.$/u
+
+function quoteState(s: string): { depth: number; straightOdd: boolean } {
+  let depth = 0, straight = 0
+  for (const ch of s) {
+    if (ch === '«' || ch === '“') depth++
+    else if (ch === '»' || ch === '”') depth--
+    else if (ch === '"') straight++
+  }
+  return { depth, straightOdd: straight % 2 === 1 }
+}
+
 function findSplit(s: string, minPart: number): SplitPoint | null {
+  const whole = quoteState(s)
+  if (whole.depth !== 0 || whole.straightOdd) return null
   const total = wordCount(s)
   const pts: SplitPoint[] = []
   const add = (re: RegExp, make: (m: RegExpExecArray) => { head: string; tailPrefix: string } | null) => {
@@ -163,7 +177,11 @@ function findSplit(s: string, minPart: number): SplitPoint | null {
   let best: SplitPoint | null = null
   let bestD = Infinity
   for (const p of pts) {
-    const left = wordCount(s.slice(0, p.at))
+    const headStr = s.slice(0, p.at)
+    const q = quoteState(headStr)
+    if (q.depth !== 0 || q.straightOdd) continue
+    if (/\.$/.test(headStr.trimEnd()) && ABBR_TAIL.test(headStr.trimEnd())) continue
+    const left = wordCount(headStr)
     const right = total - left
     if (left < minPart || right < minPart) continue
     const d = Math.abs(left - total / 2)
@@ -173,7 +191,8 @@ function findSplit(s: string, minPart: number): SplitPoint | null {
 }
 
 function doSplit(s: string, p: SplitPoint): [string, string] {
-  const first = s.slice(0, p.at).replace(/[,;:\s]+$/, '') + p.head
+  const headRaw = s.slice(0, p.at).replace(/[,;:\s]+$/, '')
+  const first = /[.!?…]$/.test(headRaw) ? headRaw : headRaw + p.head
   const second = capFirst(p.tailPrefix + s.slice(p.at + p.len))
   return [first, second]
 }
@@ -266,9 +285,9 @@ export function humanize(
     line.sents = out
   }
 
-  // rule 4 — parallel structures
+  // rule 4 — parallel structures (not for 'natural': rules 1–3 only)
   for (const line of lines) {
-    if (isList(line)) continue
+    if (opts.register === 'natural' || isList(line)) continue
     const s = line.sents
     const first = (x: string) => /^[^\p{L}\p{N}\uE000]*([\p{L}\p{N}']+)/u.exec(x)?.[1]?.toLowerCase()
     let i = 0
