@@ -120,6 +120,35 @@ export function cleanFileName(original: string, mime: string): string {
   return `${base}-clean.${compatible ? origExt : ext}`
 }
 
+/** "Nome file neutro": foto-pulita-<n>.<ext>, n = 1-based position in the queue (no date or camera name). */
+export function neutralFileName(index: number, mime: string): string {
+  return `foto-pulita-${Math.max(1, Math.floor(index))}.${EXT_BY_MIME[mime] ?? 'jpg'}`
+}
+
+/** Name for a cleaned file: neutral when the setting is on, otherwise the original base name + "-clean". */
+export function outputFileName(original: string, mime: string, opts: { neutral: boolean; index: number }): string {
+  return opts.neutral ? neutralFileName(opts.index, mime) : cleanFileName(original, mime)
+}
+
+/** Animated WebP (ANIM/ANMF) or APNG (acTL): the canvas path keeps only the first frame. */
+export function isAnimated(blocks: Block[]): boolean {
+  return blocks.some((b) => b.kind === 'ANIM' || b.kind === 'ANMF' || b.kind === 'acTL')
+}
+
+export const ANIMATION_NOTE =
+  'Animazione: in modalità anti-riconoscimento viene salvato solo il primo fotogramma.'
+
+/**
+ * Text of the "verified" badge, or null when the output cannot be called clean: the block check must
+ * pass and no GPS, AI/provenance signal or personal field may be readable in the output. When an ICC
+ * profile or the orientation-only APP1 is kept on purpose, the badge says "personali".
+ */
+export function verifyBadge(r: Pick<CleanOutput, 'verify' | 'metaAfter' | 'signalsAfter' | 'blocksAfter'>): string | null {
+  if (!r.verify.ok || r.metaAfter.gps || r.signalsAfter.length > 0 || privateFieldCount(r.metaAfter) > 0) return null
+  const keptSomething = r.blocksAfter.some((b) => b.category === 'icc' || b.category === 'exif')
+  return keptSomething ? 'Verificato: 0 metadati personali' : 'Verificato: 0 metadati'
+}
+
 function dms(value: number, pos: string, neg: string): string {
   const hemi = value >= 0 ? pos : neg
   const abs = Math.abs(value)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { buildZip } from '../lib/zip'
+import { outputFileName } from '../lib/image/pipeline'
 import { saveFile } from '../lib/saveFile'
 import { loadImageSettings, saveImageSettings } from '../state/imageSettings'
 import { settingsKey } from '../state/imageSettings'
@@ -63,10 +64,17 @@ export default function ImageStudio({ active }: { active: boolean }) {
   const cleaned = items.filter((x) => x.result)
   const cleanable = items.filter((x) => x.bytes && x.analysis && x.status !== 'cleaning')
 
+  /** Download name: neutral "foto-pulita-<n>" (n = position in the queue) or the original base name. */
+  const fileNameFor = (it: ImageItem) =>
+    outputFileName(it.name, it.result!.mime, {
+      neutral: settings.neutralName,
+      index: items.findIndex((x) => x.id === it.id) + 1,
+    })
+
   const download = async (it: ImageItem) => {
     if (!it.result) return
     try {
-      await saveFile(it.result.fileName, it.result.blob)
+      await saveFile(fileNameFor(it), it.result.blob)
     } catch (e) {
       session.notify((e as Error).message, 'error')
     }
@@ -75,7 +83,7 @@ export default function ImageStudio({ active }: { active: boolean }) {
   const downloadZip = async () => {
     setZipping(true)
     try {
-      const zip = buildZip(cleaned.map((x) => ({ name: x.result!.fileName, data: x.result!.bytes })))
+      const zip = buildZip(cleaned.map((x) => ({ name: fileNameFor(x), data: x.result!.bytes })))
       await saveFile('cleanslate-foto-pulite.zip', zip)
     } catch (e) {
       session.notify((e as Error).message || 'Impossibile creare lo ZIP.', 'error')
@@ -181,6 +189,7 @@ export default function ImageStudio({ active }: { active: boolean }) {
             key={current.id}
             item={current}
             currentKey={settingsKey(settings, current.analysis?.format)}
+            fileName={current.result ? fileNameFor(current) : undefined}
             onClean={() => void clean(current.id, settings)}
             onDownload={() => void download(current)}
             onRemove={() => onRemove(current.id)}

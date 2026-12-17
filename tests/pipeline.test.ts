@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import {
   analyzeImage, cleanFileName, cleanLossless, countByCategory, fieldGone, finishEncoded,
   formatGps, osmUrl, privateFieldCount, UNSUPPORTED_MESSAGE,
+  outputFileName, neutralFileName, isAnimated, ANIMATION_NOTE, verifyBadge,
 } from '../src/lib/image/pipeline'
 import { DEFAULT_STRIP_OPTIONS } from '../src/lib/image/strip'
 
@@ -73,5 +74,54 @@ describe('names and coordinates', () => {
     expect(osmUrl(45.4642, 9.19)).toBe(
       'https://www.openstreetmap.org/?mlat=45.464200&mlon=9.190000#map=16/45.464200/9.190000',
     )
+  })
+})
+
+describe('output file names', () => {
+  it('neutral name: foto-pulita-<n>.<ext>, no original base name', () => {
+    expect(outputFileName('IMG_20240512_143522.jpg', 'image/jpeg', { neutral: true, index: 3 })).toBe('foto-pulita-3.jpg')
+    expect(outputFileName('PXL_20240101_090000.png', 'image/png', { neutral: true, index: 1 })).toBe('foto-pulita-1.png')
+    expect(outputFileName('a.webp', 'image/webp', { neutral: true, index: 12 })).toBe('foto-pulita-12.webp')
+    expect(neutralFileName(0, 'image/heic')).toBe('foto-pulita-1.jpg')
+  })
+  it('default keeps the original base name', () => {
+    expect(outputFileName('IMG_20240512_143522.jpg', 'image/jpeg', { neutral: false, index: 3 })).toBe('IMG_20240512_143522-clean.jpg')
+  })
+})
+
+describe('animation detection', () => {
+  const blk = (kind: string) => ({ kind, label: kind, offset: 0, length: 0, category: 'image' as const })
+  it('WebP ANIM/ANMF and PNG acTL are animated', () => {
+    expect(isAnimated([blk('VP8X'), blk('ANIM'), blk('ANMF')])).toBe(true)
+    expect(isAnimated([blk('IHDR'), blk('acTL'), blk('IDAT')])).toBe(true)
+    expect(isAnimated([blk('IHDR'), blk('IDAT')])).toBe(false)
+  })
+  it('fixtures are not animated; the note is Italian', async () => {
+    expect(isAnimated((await analyzeImage(load('meta.webp'))).blocks)).toBe(false)
+    expect(ANIMATION_NOTE).toMatch(/solo il primo fotogramma/)
+  })
+})
+
+describe('verify badge', () => {
+  it('lossless JPEG keeping orientation → "0 metadati personali"', async () => {
+    const out = await cleanLossless(load('gps.jpg'), DEFAULT_STRIP_OPTIONS)
+    expect(verifyBadge(out)).toBe('Verificato: 0 metadati personali')
+  })
+  it('nothing kept → "0 metadati"', async () => {
+    const out = await cleanLossless(load('gps.jpg'), { keepOrientation: false, keepICC: false })
+    expect(verifyBadge(out)).toBe('Verificato: 0 metadati')
+    expect(verifyBadge(await cleanLossless(load('ai.png'), DEFAULT_STRIP_OPTIONS))).toBe('Verificato: 0 metadati')
+  })
+  it('ICC kept → "0 metadati personali"', async () => {
+    const out = await cleanLossless(load('gps.jpg'), { keepOrientation: false, keepICC: true })
+    expect(verifyBadge(out)).toBe('Verificato: 0 metadati personali')
+  })
+  it('no badge when GPS, an AI signal or a personal field is still readable', async () => {
+    const out = await cleanLossless(load('gps.jpg'), DEFAULT_STRIP_OPTIONS)
+    expect(verifyBadge({ ...out, metaAfter: { ...out.metaAfter, gps: { lat: 1, lon: 2 } } })).toBeNull()
+    expect(verifyBadge({ ...out, signalsAfter: [{ id: 'c2pa', label: 'x', severity: 'high' }] })).toBeNull()
+    const personal = { ...out.metaAfter, groups: [...out.metaAfter.groups, { id: 'author' as const, title: 'A', fields: [{ key: 'Artist', label: 'Artista', value: 'M', sensitive: true }] }] }
+    expect(verifyBadge({ ...out, metaAfter: personal })).toBeNull()
+    expect(verifyBadge({ ...out, verify: { ok: false, residual: [] } })).toBeNull()
   })
 })

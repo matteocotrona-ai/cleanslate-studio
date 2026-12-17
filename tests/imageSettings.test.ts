@@ -30,4 +30,9 @@ describe('image settings', () => {
     // HEIC is always converted: keepOrientation does not apply.
     expect(settingsKey({ ...base, keepOrientation: false }, 'heic')).toBe(settingsKey(base, 'heic'))
   })
+
+  it('"Nome file neutro" is off by default and does not mark results as out of date', () => {
+    expect(base.neutralName).toBe(false)
+    expect(settingsKey({ ...base, neutralName: true }, 'jpeg')).toBe(settingsKey(base, 'jpeg'))
+  })
 })

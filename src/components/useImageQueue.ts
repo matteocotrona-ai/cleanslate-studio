@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  analyzeImage, cleanFileName, cleanLossless, finishEncoded, LARGE_PIXELS, MAX_INPUT_BYTES, MIME_BY_FORMAT,
-  TOO_LARGE_MESSAGE, UNSUPPORTED_MESSAGE,
+  analyzeImage, ANIMATION_NOTE, cleanFileName, cleanLossless, finishEncoded, isAnimated, LARGE_PIXELS, MAX_INPUT_BYTES,
+  MIME_BY_FORMAT, TOO_LARGE_MESSAGE, UNSUPPORTED_MESSAGE,
 } from '../lib/image/pipeline'
 import type { CleanOutput, ImageAnalysis } from '../lib/image/pipeline'
 import { detectFormat } from '../lib/image/inspect'
 import { renderClean } from '../lib/image/render'
+import { heicToJpeg } from '../lib/image/heic'
 import { settingsKey } from '../state/imageSettings'
 import type { ImageSettings } from '../state/imageSettings'
 import { useSession } from '../state/session'
@@ -16,6 +17,7 @@ export type ImageResult = CleanOutput & {
   blob: Blob
   url: string
   mime: string
+  /** Default download name (original base name + "-clean"); see outputFileName for the neutral one. */
   fileName: string
   mode: 'lossless' | 'render'
   notes: string[]
@@ -48,22 +50,12 @@ const newId = () => `img-${Date.now().toString(36)}-${(++seq).toString(36)}`
 
 function readError(e: unknown): string {
   if (e instanceof Error) {
-    if (e.name === 'UnsupportedFormatError') return UNSUPPORTED_MESSAGE
+    // A specific reason (e.g. "PNG con chunk critico sconosciuto (CgBI)") is more useful than the generic one.
+    if (e.name === 'UnsupportedFormatError') return e.message && e.message !== 'Formato non supportato' ? e.message : UNSUPPORTED_MESSAGE
     if (e.name === 'CorruptFileError') return `File danneggiato: ${e.message}`
     return e.message || 'Errore sconosciuto'
   }
   return 'Errore sconosciuto'
-}
-
-async function heicToJpeg(bytes: Uint8Array): Promise<Uint8Array> {
-  try {
-    const { default: heic2any } = await import('heic2any')
-    const out = await heic2any({ blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/heic' }), toType: 'image/jpeg', quality: 0.95 })
-    const blob = Array.isArray(out) ? out[0] : out
-    return new Uint8Array(await blob.arrayBuffer())
-  } catch {
-    throw new Error('Conversione HEIC non riuscita: il file potrebbe essere danneggiato o usare una variante non supportata. Esportalo in JPEG dal telefono e riprova.')
-  }
 }
 
 export function useImageQueue() {
@@ -110,6 +102,7 @@ export function useImageQueue() {
             const notes: string[] = []
             const { width, height } = analysis.meta
             if (width && height && width * height > LARGE_PIXELS) notes.push(LARGE_NOTE)
+            if (isAnimated(analysis.blocks)) notes.push(ANIMATION_NOTE)
             if (analysis.truncated) notes.push("Il file sembra troncato: manca la fine dell'immagine.")
             notes.push(...analysis.meta.warnings)
             if (!alive.current) return
@@ -165,7 +158,10 @@ export function useImageQueue() {
           const r = await renderClean(
             new Blob([bytes as Uint8Array<ArrayBuffer>], { type: MIME_BY_FORMAT[analysis.format] }),
             settings.pixel,
-            { orientation: analysis.meta.orientation, mime: MIME_BY_FORMAT[analysis.format] },
+            {
+              orientation: analysis.meta.orientation, mime: MIME_BY_FORMAT[analysis.format],
+              width: analysis.meta.width, height: analysis.meta.height,
+            },
           )
           notes.push(...r.warnings)
           const encoded = new Uint8Array(await r.blob.arrayBuffer())

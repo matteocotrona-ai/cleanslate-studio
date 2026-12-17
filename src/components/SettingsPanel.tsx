@@ -60,6 +60,12 @@ export default function SettingsPanel({ value, onChange }: Props) {
         checked={value.keepICC}
         onChange={(v) => set({ keepICC: v })}
       />
+      <Check
+        label="Nome file neutro"
+        help="Salva come foto-pulita-1.jpg, foto-pulita-2.jpg… invece del nome originale, che spesso contiene data e ora dello scatto (es. IMG_20240512_143522)."
+        checked={value.neutralName}
+        onChange={(v) => set({ neutralName: v })}
+      />
 
       {!value.pixelIntact && (
         <div className="anti">

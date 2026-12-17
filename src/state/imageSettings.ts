@@ -7,6 +7,8 @@ export type ImageSettings = {
   pixelIntact: boolean
   keepOrientation: boolean
   keepICC: boolean
+  /** Download as foto-pulita-<n>.<ext> instead of the original base name (which often holds the date). */
+  neutralName: boolean
   preset: PresetId | 'custom'
   pixel: PixelOptions
 }
@@ -15,6 +17,7 @@ export const DEFAULT_IMAGE_SETTINGS: ImageSettings = {
   pixelIntact: true,
   keepOrientation: true,
   keepICC: false,
+  neutralName: false,
   // When Pixel intatti is turned off, start gently: 'light' keeps the default quality 0.92.
   preset: 'light',
   pixel: PRESETS.light,
@@ -44,6 +47,7 @@ export function loadImageSettings(): ImageSettings {
       pixelIntact: typeof p.pixelIntact === 'boolean' ? p.pixelIntact : d.pixelIntact,
       keepOrientation: typeof p.keepOrientation === 'boolean' ? p.keepOrientation : d.keepOrientation,
       keepICC: typeof p.keepICC === 'boolean' ? p.keepICC : d.keepICC,
+      neutralName: typeof p.neutralName === 'boolean' ? p.neutralName : d.neutralName,
       preset: PRESET_IDS.has(p.preset as string) ? (p.preset as ImageSettings['preset']) : d.preset,
       pixel,
     }
@@ -58,7 +62,8 @@ export function saveImageSettings(s: ImageSettings): void {
 
 /**
  * Identifies the settings that change the output file. Options that do not apply in a mode are
- * left out, so toggling them does not mark a result as out of date.
+ * left out, so toggling them does not mark a result as out of date. The file name (neutralName) is
+ * applied when downloading, so it is not part of the key either.
  */
 export function settingsKey(s: ImageSettings, format?: string): string {
   const lossless = s.pixelIntact && format !== 'heic'

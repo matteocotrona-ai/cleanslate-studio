@@ -1,5 +1,5 @@
 import { formatBytes } from '../lib/image/metadata'
-import { countByCategory, formatGps, osmUrl, privateFieldCount } from '../lib/image/pipeline'
+import { countByCategory, formatGps, osmUrl, privateFieldCount, verifyBadge } from '../lib/image/pipeline'
 import CompareView from './CompareView'
 import { BlockTable, CATEGORY_IT, MetadataGroups } from './MetadataList'
 import type { ImageItem } from './useImageQueue'
@@ -8,6 +8,8 @@ type Props = {
   item: ImageItem
   /** settingsKey() of the current settings for this item: differs from the result's when it is out of date. */
   currentKey: string
+  /** Name the cleaned file will be saved with. */
+  fileName?: string
   onClean: () => void
   onDownload: () => void
   onRemove: () => void
@@ -21,7 +23,7 @@ const STATUS_IT = {
   error: 'Errore',
 } as const
 
-export default function ImageCard({ item, currentKey, onClean, onDownload, onRemove }: Props) {
+export default function ImageCard({ item, currentKey, fileName, onClean, onDownload, onRemove }: Props) {
   const a = item.analysis
   const r = item.result
   const busy = item.status === 'cleaning' || item.status === 'reading'
@@ -62,7 +64,7 @@ export default function ImageCard({ item, currentKey, onClean, onDownload, onRem
                 Scarica foto pulita
               </button>
             )}
-            {r && <span className="muted file-out mono-name">{r.fileName}</span>}
+            {r && <span className="muted file-out mono-name" data-testid="out-name">{fileName ?? r.fileName}</span>}
           </div>
 
           {[...item.notes, ...(r?.notes ?? [])].length > 0 && (
@@ -164,17 +166,29 @@ function BeforeAfter({ item }: { item: ImageItem }) {
   const privAfter = r ? privateFieldCount(r.metaAfter) : null
   const cats = ['exif', 'xmp', 'iptc', 'c2pa'] as const
   const keptOrientation = !!r && r.verify.ok && (after?.exif ?? 0) > 0
+  const badge = r ? verifyBadge(r) : null
+  const leftovers = r && r.verify.ok && !badge
 
   return (
     <section className="report" aria-labelledby={`${item.id}-report`}>
       <div className="report-head">
         <h3 id={`${item.id}-report`}>Prima e dopo</h3>
-        {r && r.verify.ok && (
+        {badge && (
           <span className="verify verify-ok" role="status" data-testid="verify-badge">
-            Verificato: 0 metadati
+            {badge}
           </span>
         )}
       </div>
+      {leftovers && (
+        <div className="alert alert-leak" role="alert" data-testid="verify-leftovers">
+          <strong>Verifica non superata:</strong> nel file pulito si leggono ancora
+          {[
+            r.metaAfter.gps && ' la posizione GPS',
+            r.signalsAfter.length > 0 && ` segnali AI/provenienza (${r.signalsAfter.map((s) => s.label).join(', ')})`,
+            privateFieldCount(r.metaAfter) > 0 && ` ${privateFieldCount(r.metaAfter)} campi personali`,
+          ].filter(Boolean).join(',')}.
+        </div>
+      )}
       {r && !r.verify.ok && (
         <div className="alert alert-leak" role="alert">
           <strong>Verifica non superata:</strong> sono rimasti questi blocchi:{' '}
