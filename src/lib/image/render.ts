@@ -141,6 +141,30 @@ export function effectiveOrientation(exif: number | undefined, autoOriented: boo
   return autoOriented ? 1 : exif ?? 1;
 }
 
+/** 2x1 JPEG with EXIF orientation 6: decodes 2 wide if the EXIF tag is ignored, 1 wide if applied. */
+const ORIENTATION_PROBE_B64 =
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAABAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDwKiiivzI/uM//2Q==';
+
+let bitmapAutoOriented: Promise<boolean> | undefined;
+/**
+ * Some browsers (e.g. current Chromium) apply the EXIF rotation even with imageOrientation:'none'.
+ * Probe once so the orientation is never applied twice.
+ */
+function probeBitmapAutoOriented(): Promise<boolean> {
+  bitmapAutoOriented ??= (async () => {
+    try {
+      const bytes = Uint8Array.from(atob(ORIENTATION_PROBE_B64), (c) => c.charCodeAt(0));
+      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }), { imageOrientation: 'none' });
+      const applied = bmp.width === 1;
+      bmp.close();
+      return applied;
+    } catch {
+      return false;
+    }
+  })();
+  return bitmapAutoOriented;
+}
+
 async function decode(
   source: Blob,
 ): Promise<{ img: CanvasImageSource; width: number; height: number; autoOriented: boolean; close: () => void }> {
@@ -148,7 +172,7 @@ async function decode(
   if (typeof createImageBitmap === 'function') {
     try {
       const bmp = await createImageBitmap(source, { imageOrientation: 'none' });
-      return { img: bmp, width: bmp.width, height: bmp.height, autoOriented: false, close: () => bmp.close() };
+      return { img: bmp, width: bmp.width, height: bmp.height, autoOriented: await probeBitmapAutoOriented(), close: () => bmp.close() };
     } catch (e) {
       first = e;
     }
