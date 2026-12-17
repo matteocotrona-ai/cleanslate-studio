@@ -2,7 +2,7 @@ import exifr from 'exifr'
 import { unzlibSync } from 'fflate'
 import { inspect } from './inspect'
 import type { Block, Format } from './inspect'
-import { u16be, u32be, ascii } from './bytes'
+import { u16be, u32be, u32le, ascii } from './bytes'
 
 export type MetaField = { key: string; label: string; value: string; sensitive: boolean }
 export type MetaGroupId = 'location' | 'device' | 'time' | 'author' | 'software' | 'structure' | 'other'
@@ -208,9 +208,24 @@ export async function readMetadata(buf: Uint8Array): Promise<MetaReport> {
 
   // exifr
   let ex: Record<string, any> = {}
-  if (format === 'jpeg' || format === 'png' || format === 'webp' || format === 'heic') {
+  let src: Uint8Array = buf
+  if (format === 'webp') {
+    // exifr can't read RIFF: wrap the EXIF chunk payload in a minimal JPEG.
+    const blk = blocks.find(x => x.kind === 'EXIF')
+    if (blk) {
+      let payload = buf.subarray(blk.offset + 8, blk.offset + 8 + u32le(buf, blk.offset + 4))
+      if (ascii(payload, 0, 6) === 'Exif\0\0') payload = payload.subarray(6)
+      const len = payload.length + 8
+      const w = new Uint8Array(len + 6)
+      w.set([0xff, 0xd8, 0xff, 0xe1, (len >> 8) & 0xff, len & 0xff, 0x45, 0x78, 0x69, 0x66, 0, 0], 0)
+      w.set(payload, 12)
+      w.set([0xff, 0xd9], 12 + payload.length)
+      src = w
+    } else src = new Uint8Array(0)
+  }
+  if (src.length && (format === 'jpeg' || format === 'png' || format === 'webp' || format === 'heic')) {
     try {
-      ex = (await exifr.parse(buf, {
+      ex = (await exifr.parse(src, {
         tiff: true, exif: true, gps: true, xmp: false, iptc: true, icc: true, jfif: true, ihdr: true,
         mergeOutput: false, translateValues: true, reviveValues: true, sanitize: true,
       } as any)) ?? {}
@@ -218,7 +233,7 @@ export async function readMetadata(buf: Uint8Array): Promise<MetaReport> {
       warnings.push(`EXIF/IPTC non leggibili: ${(e as Error).message}`)
     }
   }
-  if (blocks.some(x => x.category === 'exif') && !ex.ifd0 && !ex.exif && !ex.gps && !warnings.length) {
+  if (blocks.some(x => x.category === 'exif') && !ex.ifd0 && !ex.exif && !ex.gps ) {
     warnings.push('Blocco EXIF presente ma non leggibile (corrotto?)')
   }
   const ifd0 = ex.ifd0 ?? {}
@@ -227,7 +242,7 @@ export async function readMetadata(buf: Uint8Array): Promise<MetaReport> {
 
   // orientation (raw number)
   try {
-    const o = await exifr.orientation(buf)
+    const o = await exifr.orientation(src)
     if (typeof o === 'number' && o >= 1 && o <= 8) report.orientation = o
   } catch { /* none */ }
 

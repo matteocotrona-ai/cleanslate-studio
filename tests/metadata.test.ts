@@ -66,6 +66,8 @@ describe('other fixtures', () => {
   it('meta.webp and orient6.jpg do not throw', async () => {
     const w = await readMetadata(load('meta.webp'))
     expect(w.width).toBeGreaterThan(0)
+    expect(text(w, 'device')).toContain('TestCam')
+    expect(w.warnings).toEqual([])
     expect((await readMetadata(load('orient6.jpg'))).orientation).toBe(6)
   })
   it('stripped gps.jpg is clean, keeps orientation', async () => {
