@@ -71,13 +71,15 @@ export function inspect(b: Uint8Array): InspectResult {
 
 const startsWith = (b: Uint8Array, o: number, s: string) => ascii(b, o, s.length) === s
 
-function jpegApp(b: Uint8Array, marker: number, dataOff: number): { category: Category; label: string } {
+function jpegApp(b: Uint8Array, marker: number, dataOff: number, segLen: number): { category: Category; label: string } {
   const n = marker - 0xe0
   const kind = `APP${n}`
   if (marker === 0xe0) {
     if (!startsWith(b, dataOff, 'JFIF\0')) return { category: 'other', label: startsWith(b, dataOff, 'JFXX\0') ? 'Miniatura JFXX (APP0)' : `${kind} sconosciuto` }
     // JFIF may embed an uncompressed RGB thumbnail (Xthumb/Ythumb at +12/+13)
-    if (b[dataOff + 12] * b[dataOff + 13] > 0) return { category: 'other', label: 'JFIF con miniatura (APP0)' }
+    // Only the canonical 16-byte JFIF segment is structure; shorter or longer ones can't be trusted.
+    if (segLen < 16) return { category: 'other', label: 'JFIF troncato (APP0)' }
+    if (segLen > 16 || b[dataOff + 12] * b[dataOff + 13] > 0) return { category: 'other', label: 'JFIF con miniatura/dati extra (APP0)' }
     return { category: 'structure', label: 'JFIF (APP0)' }
   }
   if (marker === 0xe1) {
@@ -142,7 +144,7 @@ function inspectJpeg(b: Uint8Array): { blocks: Block[]; truncated: boolean } {
     let label = `Segmento 0x${marker.toString(16).toUpperCase()}`
     let kind = `M${marker.toString(16).toUpperCase()}`
     if (marker >= 0xe0 && marker <= 0xef) {
-      const r = jpegApp(b, marker, dataOff)
+      const r = jpegApp(b, marker, dataOff, segLen)
       category = r.category
       label = r.label
       kind = `APP${marker - 0xe0}`

@@ -93,7 +93,7 @@ export function strip(buf: Uint8Array, opts: StripOptions): StripResult {
       const ex = info.blocks.find((b) => b.kind === 'APP1' && b.category === 'exif')
       if (ex) orientation = readOrientation(buf, ex)
     }
-    const isJfif = (x?: Block) => !!x && x.kind === 'APP0' && ascii(buf, x.offset + 4, 5) === 'JFIF\0'
+    const isJfif = (x?: Block) => !!x && x.kind === 'APP0' && ascii(buf, x.offset + 4, 5) === 'JFIF\0' && u16be(buf, x.offset + 2) >= 16
     let inserted = orientation === null || orientation === 1
     const maybeInsert = () => {
       if (!inserted) { parts.push(buildOrientationApp1(orientation as number)); inserted = true }

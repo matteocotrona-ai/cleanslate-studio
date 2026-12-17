@@ -213,7 +213,7 @@ describe('jpeg APP0 / unknown markers (fix round 1)', () => {
     expect(verifyClean(r.bytes, none).ok).toBe(true)
   })
   it('JFIF thumbnail is replaced by an 18-byte thumbnail-free JFIF', () => {
-    const o = withSegs([jfif(2, 2, [...SECRET, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 12))])
+    const o = withSegs([jfif(6, 1, [...SECRET, 0])])
     const info = inspect(o).blocks.find((b) => b.kind === 'APP0')!
     expect(info.category).toBe('other')
     expect(verifyClean(o, none).ok).toBe(false)
@@ -242,5 +242,24 @@ describe('jpeg APP0 / unknown markers (fix round 1)', () => {
     const r = strip(o, none)
     expect(r.kept.some((b) => b.kind === 'APP0')).toBe(true)
     expect(contains(r.bytes, jfif(0, 0, []))).toBe(true)
+  })
+  it('JFIF with 0x0 thumb but oversized segment is rewritten to 18 bytes', () => {
+    const o = withSegs([seg(0xe0, [...asc('JFIF\0'), 1, 2, 1, 0, 72, 0, 72, 0, 0, ...SECRET, ...new Array(67).fill(0x41)])])
+    expect(inspect(o).blocks.find((b) => b.kind === 'APP0')?.category).toBe('other')
+    expect(verifyClean(o, none).ok).toBe(false)
+    const r = strip(o, none)
+    expect(contains(r.bytes, SECRET)).toBe(false)
+    const bl = inspect(r.bytes).blocks
+    expect(bl[1]).toMatchObject({ kind: 'APP0', category: 'structure', length: 18 })
+    expect(verifyClean(r.bytes, none).ok).toBe(true)
+  })
+  it('JFIF with segment length 10 is dropped without rewrite', () => {
+    const o = withSegs([seg(0xe0, [...asc('JFIF\0'), 1, 2, 1, 0])])
+    expect(inspect(o).blocks.find((b) => b.kind === 'APP0')?.category).toBe('other')
+    const r = strip(o, DEFAULT_STRIP_OPTIONS)
+    const app0 = (b: Uint8Array) => inspect(b).blocks.filter((x) => x.kind === 'APP0').length
+    expect(app0(r.bytes)).toBe(app0(strip(load('gps.jpg'), DEFAULT_STRIP_OPTIONS).bytes))
+    expect(r.removed.some((b) => b.kind === 'APP0')).toBe(true)
+    expect(verifyClean(r.bytes, DEFAULT_STRIP_OPTIONS).ok).toBe(true)
   })
 })
