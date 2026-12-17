@@ -25,6 +25,15 @@ Strumento **privacy-first** che gira interamente nel browser: rimuove i metadati
 
 Tema nero/viola (chiaro o scuro, contrasto AA), carattere Inter, una colonna centrata. Il viola segna solo l'azione principale, il focus e lo stato «Verificato». Le azioni della scheda attiva stanno in una barra fissa in basso (Foto: Pulisci foto, Pulisci tutte, Scarica foto pulita, Scarica tutte (ZIP); Testo: Pulisci testo, Copia testo, Scarica .txt, Scarica .md); sotto i 640 px i pulsanti mostrano icona ed etichetta corta. Nella scheda Foto: area di caricamento, interruttore «Pixel intatti» con il pannello richiudibile «Impostazioni», coda come striscia orizzontale di miniature, anteprima grande con slider, chip di stato (GPS, C2PA, Verificato) e sezioni richiudibili per metadati, blocchi del file e limiti. Nella scheda Testo: pannello richiudibile «Opzioni» con i quattro moduli, riga compatta di metriche prima/dopo, colonne Originale | Risultato (una sola sotto i 720 px) e «Analisi dettagliata» richiudibile.
 
+## Installarla sul telefono
+
+Il sito pubblico è https://matteocotrona-ai.github.io/cleanslate-studio/ e si installa come app restando un sito (PWA): icona sulla schermata Home, si apre a tutto schermo senza la barra del browser e funziona anche offline dopo la prima apertura.
+
+- **iPhone (Safari):** apri il link, tocca Condividi, poi "Aggiungi alla schermata Home".
+- **Android (Chrome):** apri il link, menu ⋮, poi "Installa app" (o "Aggiungi a schermata Home").
+
+Il service worker (`public/sw.js`) salva in cache solo i file dell'app; foto e testi restano in memoria e non passano mai di lì. Per pubblicare il sito: `npm run build:single` e copiare il contenuto di `dist-single/` nel ramo `gh-pages`.
+
 ## Avvio in locale
 
 Requisiti: Node ≥ 20.
