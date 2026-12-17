@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { orientationTransform, safeCanvasSize, applyNoise, applyJitter } from '../src/lib/image/render';
+import { orientationTransform, effectiveOrientation, safeCanvasSize, applyNoise, applyJitter } from '../src/lib/image/render';
 import { PRESETS, clampOptions } from '../src/lib/image/presets';
 
 const W = 40, H = 24;
@@ -121,5 +121,13 @@ describe('presets', () => {
     expect(c.geometry.rotateDeg).toBe(-0.8);
     expect(c.jitter.amount).toBe(1);
     expect(c.quality).toBe(0.98);
+  });
+});
+
+describe('effectiveOrientation', () => {
+  it('uses exif unless already auto-oriented', () => {
+    expect(effectiveOrientation(6, false)).toBe(6);
+    expect(effectiveOrientation(6, true)).toBe(1);
+    expect(effectiveOrientation(undefined, false)).toBe(1);
   });
 });

@@ -137,23 +137,38 @@ function ctxOf(c: AnyCanvas): Ctx2D {
   return ctx;
 }
 
-async function decode(source: Blob): Promise<{ img: CanvasImageSource; width: number; height: number; close: () => void }> {
+export function effectiveOrientation(exif: number | undefined, autoOriented: boolean): number {
+  return autoOriented ? 1 : exif ?? 1;
+}
+
+async function decode(
+  source: Blob,
+): Promise<{ img: CanvasImageSource; width: number; height: number; autoOriented: boolean; close: () => void }> {
+  let first: unknown;
   if (typeof createImageBitmap === 'function') {
     try {
       const bmp = await createImageBitmap(source, { imageOrientation: 'none' });
-      return { img: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
-    } catch { /* fallback below */ }
+      return { img: bmp, width: bmp.width, height: bmp.height, autoOriented: false, close: () => bmp.close() };
+    } catch (e) {
+      first = e;
+    }
   }
   const url = URL.createObjectURL(source);
   try {
     const el = new Image();
-    el.style.imageOrientation = 'none';
     await new Promise<void>((res, rej) => {
       el.onload = () => res();
-      el.onerror = () => rej(new Error('Impossibile decodificare l\'immagine.'));
+      el.onerror = () => rej(new Error('Errore di caricamento immagine.'));
       el.src = url;
     });
-    return { img: el, width: el.naturalWidth, height: el.naturalHeight, close: () => {} };
+    // Detached images cannot be told 'none'; modern engines apply EXIF by default (from-image).
+    const autoOriented =
+      typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('image-orientation', 'from-image');
+    return { img: el, width: el.naturalWidth, height: el.naturalHeight, autoOriented, close: () => {} };
+  } catch (e) {
+    const err = new Error("Impossibile decodificare l'immagine: file corrotto o formato non supportato dal browser");
+    (err as Error & { cause?: unknown }).cause = first ?? e;
+    throw err;
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -173,7 +188,7 @@ export async function renderClean(
   const warnings: string[] = [];
   const dec = await decode(source);
   try {
-    const ot = orientationTransform(info.orientation ?? 1, dec.width, dec.height);
+    const ot = orientationTransform(effectiveOrientation(info.orientation, dec.autoOriented), dec.width, dec.height);
     const size = safeCanvasSize(ot.width, ot.height);
     if (size.limited) {
       warnings.push(`Immagine molto grande: ridimensionata a ${size.width}×${size.height} px per sicurezza.`);
