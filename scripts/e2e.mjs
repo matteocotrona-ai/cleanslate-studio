@@ -45,6 +45,27 @@ async function loadLibs() {
   return import(pathToFileURL(out).href)
 }
 
+// Size and corner colours of an image decoded by Pillow (EXIF orientation is NOT applied).
+const CORNERS_PY = `
+import sys, json
+from PIL import Image
+im = Image.open(sys.argv[1]); im.load(); rgb = im.convert('RGB'); w, h = im.size
+c = lambda x, y: list(rgb.getpixel((x, y)))
+print(json.dumps({'format': im.format, 'w': w, 'h': h, 'tl': c(2, 2), 'tr': c(w - 3, 2), 'bl': c(2, h - 3), 'br': c(w - 3, h - 3)}))
+`
+function corners(file) {
+  const r = spawnSync('python3', ['-I', '-c', CORNERS_PY, file], { encoding: 'utf8' })
+  if (r.status !== 0) return { error: r.stderr.trim() }
+  return JSON.parse(r.stdout)
+}
+// Fixture gradients: R grows left→right, G grows top→bottom (in the stored, un-rotated pixels).
+const dark = (p) => p[0] < 70 && p[1] < 70
+const green = (p) => p[1] > 185 && p[0] < 70
+const red = (p) => p[0] > 185 && p[1] < 70
+/** 64x48 pixels + orientation 6 (or irot) shown upright: 48x64, top-left green, top-right dark, bottom-right red. */
+const uprightFromRot6 = (c) => c.w === 48 && c.h === 64 && green(c.tl) && dark(c.tr) && red(c.br)
+const META_CATS = ['exif', 'xmp', 'iptc', 'c2pa', 'text', 'comment']
+
 function pillow(args) {
   return spawnSync('python3', ['-I', path.join(root, 'scripts/verify_pixels.py'), ...args], { encoding: 'utf8' })
 }
@@ -72,8 +93,10 @@ async function waitServer() {
 }
 
 const requests = []
+let lastDownloadName = ''
 async function download(page, clickLocator, dest) {
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }), clickLocator.click()])
+  lastDownloadName = dl.suggestedFilename()
   await dl.saveAs(dest)
   return readFileSync(dest)
 }
@@ -122,6 +145,18 @@ try {
   const zipBytes = await download(page, page.getByRole('button', { name: 'Scarica tutte (ZIP)' }), path.join(work, 'all.zip'))
   const entries = Object.keys(unzipSync(new Uint8Array(zipBytes)))
   check(entries.length === 4 && entries.every((e) => /-clean\./.test(e)), `ZIP: ${entries.length} entries (${entries.join(', ')})`)
+  await page.getByLabel('Nome file neutro').check()
+  check((await page.getByTestId('out-name').innerText()).startsWith('foto-pulita-'), 'neutral name shown on the card')
+  const zip2 = await download(page, page.getByRole('button', { name: 'Scarica tutte (ZIP)' }), path.join(work, 'all-neutral.zip'))
+  const entries2 = Object.keys(unzipSync(new Uint8Array(zip2))).sort()
+  check(
+    JSON.stringify(entries2) === JSON.stringify(['foto-pulita-1.jpg', 'foto-pulita-2.png', 'foto-pulita-3.webp', 'foto-pulita-4.jpg']),
+    `ZIP with "Nome file neutro": ${entries2.join(', ')}`,
+  )
+  const single = path.join(work, 'neutral-single')
+  await download(page, page.getByRole('button', { name: 'Scarica foto pulita' }), single)
+  check(/^foto-pulita-\d+\.jpg$/.test(lastDownloadName), `single download with neutral name (${lastDownloadName})`)
+  await page.getByLabel('Nome file neutro').uncheck()
 
   // ---------- b. Pixel intatti OFF, Bilanciato ----------
   console.log('\n[b] Pixel intatti OFF + Bilanciato')
@@ -148,6 +183,76 @@ try {
   check(Buffer.compare(Buffer.from(bb), Buffer.from(orig)) !== 0, 'differs from the original')
   await ctxB.close()
 
+  // ---------- f. EXIF orientation in anti-recognition mode (WebP is not auto-rotated by Chromium) ----------
+  console.log('\n[f] Orientamento WebP/PNG in modalità anti-riconoscimento')
+  const { ctx: ctxF, page: pf } = await newPage()
+  await pf.getByTestId('image-input').setInputFiles([FIX('orient6.webp'), FIX('orient6.png')])
+  await pf.locator('.queue-item').nth(1).waitFor()
+  await pf.getByRole('switch', { name: 'Pixel intatti' }).click()
+  await pf.getByRole('button', { name: 'Pulisci tutte' }).click()
+  await pf.locator('.queue-item .chip-clean').nth(1).waitFor({ timeout: 20_000 })
+  for (const n of ['orient6.webp', 'orient6.png']) {
+    await pf.locator('.queue-item', { hasText: n }).click()
+    await pf.getByText('Ricodificati', { exact: true }).waitFor()
+    const dest = path.join(work, 'dl-anti-' + n)
+    const u8 = new Uint8Array(await download(pf, pf.getByRole('button', { name: 'Scarica foto pulita' }), dest))
+    const rep = inspect(u8)
+    const bad = rep.blocks.filter((b) => META_CATS.includes(b.category))
+    check(bad.length === 0, `${n}: re-encoded ${rep.format.toUpperCase()} without metadata blocks`)
+    const c = corners(dest)
+    check(uprightFromRot6(c), `${n}: output is portrait and upright (${c.w}x${c.h}, tl ${c.tl}, tr ${c.tr}, br ${c.br})`)
+  }
+  await ctxF.close()
+
+  // ---------- g. HEIC → JPEG (heic2any in Chromium) ----------
+  console.log('\n[g] HEIC')
+  const { ctx: ctxG, page: pg } = await newPage()
+  pg.on('console', (m) => { if (m.type() === 'error') console.log('      console: ' + m.text().slice(0, 160)) })
+  const heics = ['sample.heic', 'sample-irot.heic']
+  await pg.getByTestId('image-input').setInputFiles(heics.map(FIX))
+  await pg.locator('.queue-item').nth(1).waitFor()
+  await pg.locator('.queue-item .chip-ready').nth(1).waitFor({ timeout: 10_000 })
+  await pg.getByRole('button', { name: 'Pulisci tutte' }).click()
+  await pg.locator('.queue-item .chip-clean, .queue-item .chip-error').nth(1).waitFor({ timeout: 70_000 })
+  const expectHeic = {
+    'sample.heic': (c) => c.w === 48 && c.h === 64 && dark(c.tl) && red(c.tr) && green(c.bl),
+    'sample-irot.heic': uprightFromRot6,
+  }
+  for (const n of heics) {
+    await pg.locator('.queue-item', { hasText: n }).click()
+    const err = pg.locator('.image-card .alert-leak')
+    if (await err.count()) {
+      check(false, `${n}: conversion failed: ${(await err.first().innerText()).replace(/\s+/g, ' ')}`)
+      continue
+    }
+    await pg.getByTestId('verify-badge').waitFor()
+    const dest = path.join(work, 'dl-' + n + '.jpg')
+    const u8 = new Uint8Array(await download(pg, pg.getByRole('button', { name: 'Scarica foto pulita' }), dest))
+    const rep = inspect(u8)
+    const bad = rep.blocks.filter((b) => META_CATS.includes(b.category) || b.category === 'icc' || b.category === 'other')
+    check(rep.format === 'jpeg' && bad.length === 0, `${n}: JPEG without metadata blocks (${rep.blocks.map((b) => b.kind).join(' ')})`)
+    check(/\.jpg$/.test(lastDownloadName), `${n}: downloaded as ${lastDownloadName}`)
+    const c = corners(dest)
+    check(c.format === 'JPEG' && expectHeic[n](c), `${n}: Pillow decodes it, portrait and upright (${c.w}x${c.h}, tl ${c.tl}, tr ${c.tr}, bl ${c.bl}, br ${c.br})`)
+  }
+  // Converting again must still work (heic2any's shared worker used to fail after some files).
+  await pg.locator('.queue-item', { hasText: 'sample.heic' }).first().click()
+  await pg.getByLabel("Mantieni il profilo colore (ICC)").check()
+  await pg.getByRole('button', { name: 'Pulisci di nuovo' }).click()
+  await pg.waitForFunction(
+    () => {
+      const c = document.querySelector('.image-card .chip')
+      return !!c && (c.classList.contains('chip-error') || (c.classList.contains('chip-clean') && !document.querySelector('[data-testid=stale-note]')))
+    },
+    null,
+    { timeout: 70_000 },
+  )
+  check(
+    (await pg.locator('.image-card .chip-clean').count()) === 1 && (await pg.getByTestId('verify-badge').count()) === 1,
+    'sample.heic converted a second time',
+  )
+  await ctxG.close()
+
   // ---------- c. Text ----------
   console.log('\n[c] Testo')
   await page.getByRole('tab', { name: 'Testo' }).click()
@@ -164,6 +269,19 @@ try {
   const destT = path.join(work, 'testo-pulito.txt')
   const tb = (await download(page, page.getByRole('button', { name: 'Scarica .txt' }), destT)).toString('utf8')
   check(tb === out, 'downloaded .txt equals the output textarea')
+  check(await page.getByRole('radio', { name: 'Conservativo' }).isVisible(), 'intensity labels: Conservativo / Moderato / Marcato')
+  check(
+    (await page.getByRole('radio', { name: 'Moderato' }).count()) === 1 && (await page.getByRole('radio', { name: 'Marcato' }).count()) === 1,
+    'Moderato and Marcato present',
+  )
+  const piiActive = page.locator('fieldset', { hasText: 'Dati sensibili' }).getByLabel('Attivo')
+  check((await page.getByTestId('text-stale').count()) === 0, 'no stale message right after the run')
+  await piiActive.uncheck()
+  await page.getByTestId('text-stale').waitFor({ timeout: 2000 }).catch(() => {})
+  check(await page.getByTestId('text-stale').isVisible(), 'toggling PII after the run shows the stale message')
+  check(/Impostazioni cambiate/.test(await page.getByTestId('text-stale').innerText()), 'stale message names the settings')
+  await piiActive.check()
+  check((await page.getByTestId('text-stale').count()) === 0, 'back to the run settings: stale message gone')
   const aiB = Number(await page.getByTestId('ai-before').innerText())
   const aiA = Number(await page.getByTestId('ai-after').innerText())
   check(aiA <= aiB, `AI index after (${aiA}) <= before (${aiB})`)
