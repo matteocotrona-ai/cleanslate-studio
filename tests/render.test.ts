@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { orientationTransform, effectiveOrientation, safeCanvasSize, applyNoise, applyJitter } from '../src/lib/image/render';
+import { orientationTransform, effectiveOrientation, resolveOrientation, safeCanvasSize, maxCanvasPixels, MOBILE_MAX_PIXELS, DESKTOP_MAX_PIXELS, coverScale, applyNoise, applyJitter } from '../src/lib/image/render';
 import { PRESETS, clampOptions } from '../src/lib/image/presets';
 
 const W = 40, H = 24;
@@ -129,5 +129,58 @@ describe('effectiveOrientation', () => {
     expect(effectiveOrientation(6, false)).toBe(6);
     expect(effectiveOrientation(6, true)).toBe(1);
     expect(effectiveOrientation(undefined, false)).toBe(1);
+  });
+});
+
+describe('resolveOrientation (per decoded image)', () => {
+  const header = { width: 64, height: 40 };
+  it('WebP-like: browser did not rotate (decoded = header) → apply EXIF 6 even if JPEG probe says auto', () => {
+    expect(resolveOrientation(6, { width: 64, height: 40 }, header, true)).toBe(6);
+  });
+  it('JPEG/PNG-like: browser already rotated (decoded size swapped) → nothing left to do', () => {
+    expect(resolveOrientation(6, { width: 40, height: 64 }, header, false)).toBe(1);
+    expect(resolveOrientation(8, { width: 40, height: 64 }, header, false)).toBe(1);
+  });
+  it('2–4 (no size swap) and square images fall back to the per-type probe', () => {
+    expect(resolveOrientation(3, { width: 64, height: 40 }, header, true)).toBe(1);
+    expect(resolveOrientation(3, { width: 64, height: 40 }, header, false)).toBe(3);
+    expect(resolveOrientation(6, { width: 50, height: 50 }, { width: 50, height: 50 }, false)).toBe(6);
+    expect(resolveOrientation(6, { width: 50, height: 50 }, { width: 50, height: 50 }, true)).toBe(1);
+  });
+  it('unknown header size or unexpected decode size → per-type probe', () => {
+    expect(resolveOrientation(6, { width: 64, height: 40 }, {}, false)).toBe(6);
+    expect(resolveOrientation(6, { width: 32, height: 20 }, header, true)).toBe(1);
+  });
+  it('no/invalid orientation → 1', () => {
+    expect(resolveOrientation(undefined, { width: 64, height: 40 }, header, false)).toBe(1);
+    expect(resolveOrientation(1, { width: 64, height: 40 }, header, false)).toBe(1);
+    expect(resolveOrientation(42, { width: 64, height: 40 }, header, false)).toBe(1);
+  });
+});
+
+describe('maxCanvasPixels', () => {
+  it('caps phones/tablets at 16.7 MP, desktops at 40 MP', () => {
+    expect(maxCanvasPixels({ maxTouchPoints: 5, screenWidth: 390, screenHeight: 844 })).toBe(MOBILE_MAX_PIXELS);
+    expect(maxCanvasPixels({ maxTouchPoints: 5, screenWidth: 1024, screenHeight: 1366 })).toBe(MOBILE_MAX_PIXELS);
+    expect(maxCanvasPixels({ maxTouchPoints: 0, screenWidth: 390, screenHeight: 844 })).toBe(DESKTOP_MAX_PIXELS);
+    expect(maxCanvasPixels({ maxTouchPoints: 10, screenWidth: 2560, screenHeight: 1440 })).toBe(DESKTOP_MAX_PIXELS);
+    expect(maxCanvasPixels({})).toBe(DESKTOP_MAX_PIXELS);
+  });
+  it('a 48 MP phone photo is reduced under the mobile budget', () => {
+    const r = safeCanvasSize(8000, 6000, MOBILE_MAX_PIXELS);
+    expect(r.limited).toBe(true);
+    expect(r.width * r.height).toBeLessThanOrEqual(16_700_000);
+  });
+});
+
+describe('coverScale', () => {
+  it('no rotation → only the safety margin', () => {
+    expect(coverScale(100, 80, 0)).toBeCloseTo(1.002, 6);
+  });
+  it('rotated frame covers the canvas with margin', () => {
+    const rad = (1 * Math.PI) / 180;
+    const c = coverScale(100, 80, rad);
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    expect(c).toBeGreaterThan(Math.max((100 * cos + 80 * sin) / 100, (100 * sin + 80 * cos) / 80));
   });
 });

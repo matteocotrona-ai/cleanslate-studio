@@ -141,38 +141,73 @@ export function effectiveOrientation(exif: number | undefined, autoOriented: boo
   return autoOriented ? 1 : exif ?? 1;
 }
 
-/** 2x1 JPEG with EXIF orientation 6: decodes 2 wide if the EXIF tag is ignored, 1 wide if applied. */
-const ORIENTATION_PROBE_B64 =
-  '/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAABAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDwKiiivzI/uM//2Q==';
-
-let bitmapAutoOriented: Promise<boolean> | undefined;
 /**
- * Some browsers (e.g. current Chromium) apply the EXIF rotation even with imageOrientation:'none'.
- * Probe once so the orientation is never applied twice.
+ * Orientation still to apply to one decoded image. For 5–8 the decoded size tells whether the browser
+ * already rotated it (width/height swapped against the file header); otherwise (2–4, square images,
+ * unknown header size) fall back to what the browser does for this file type (`typeAutoOriented`).
  */
-function probeBitmapAutoOriented(): Promise<boolean> {
-  bitmapAutoOriented ??= (async () => {
-    try {
-      const bytes = Uint8Array.from(atob(ORIENTATION_PROBE_B64), (c) => c.charCodeAt(0));
-      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }), { imageOrientation: 'none' });
-      const applied = bmp.width === 1;
-      bmp.close();
-      return applied;
-    } catch {
-      return false;
-    }
-  })();
-  return bitmapAutoOriented;
+export function resolveOrientation(
+  exif: number | undefined,
+  decoded: { width: number; height: number },
+  header: { width?: number; height?: number },
+  typeAutoOriented: boolean,
+): number {
+  const o = exif ?? 1;
+  if (o < 2 || o > 8) return 1;
+  const hw = header.width, hh = header.height;
+  if (o >= 5 && hw && hh && hw !== hh) {
+    if (decoded.width === hw && decoded.height === hh) return o;
+    if (decoded.width === hh && decoded.height === hw) return 1;
+  }
+  return effectiveOrientation(o, typeAutoOriented);
+}
+
+/** 2x1 images with EXIF orientation 6: they decode 2 wide if the tag is ignored, 1 wide if applied. */
+const ORIENTATION_PROBES: Record<string, string> = {
+  'image/jpeg':
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAABAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDwKiiivzI/uM//2Q==',
+  'image/png':
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAGmVYSWZNTQAqAAAACAABARIAAwAAAAEABgAAAAAAANZnS2kAAAAPSURBVHicY/zPwMDAwAAABggBActHdnUAAAAASUVORK5CYII=',
+  'image/webp':
+    'UklGRlAAAABXRUJQVlA4WAoAAAAIAAAAAQAAAAAAVlA4TA8AAAAvAQAAAAcQ/Y/+ByKi/wEARVhJRhoAAABNTQAqAAAACAABARIAAwAAAAEABgAAAAAAAA==',
+};
+
+const autoOrientedByType = new Map<string, Promise<boolean>>();
+/**
+ * Whether this browser applies the EXIF rotation of `mime` files even with imageOrientation:'none'
+ * (current Chromium does for JPEG and PNG, not for WebP). Probed once per type, so the orientation
+ * is applied exactly once.
+ */
+function probeTypeAutoOriented(mime: string): Promise<boolean> {
+  const b64 = ORIENTATION_PROBES[mime];
+  if (!b64) return Promise.resolve(false);
+  let p = autoOrientedByType.get(mime);
+  if (!p) {
+    p = (async () => {
+      try {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const bmp = await createImageBitmap(new Blob([bytes], { type: mime }), { imageOrientation: 'none' });
+        const applied = bmp.width === 1;
+        bmp.close();
+        return applied;
+      } catch {
+        return false;
+      }
+    })();
+    autoOrientedByType.set(mime, p);
+  }
+  return p;
 }
 
 async function decode(
   source: Blob,
+  mime: string,
 ): Promise<{ img: CanvasImageSource; width: number; height: number; autoOriented: boolean; close: () => void }> {
   let first: unknown;
   if (typeof createImageBitmap === 'function') {
     try {
       const bmp = await createImageBitmap(source, { imageOrientation: 'none' });
-      return { img: bmp, width: bmp.width, height: bmp.height, autoOriented: await probeBitmapAutoOriented(), close: () => bmp.close() };
+      return { img: bmp, width: bmp.width, height: bmp.height, autoOriented: await probeTypeAutoOriented(mime), close: () => bmp.close() };
     } catch (e) {
       first = e;
     }
@@ -188,7 +223,10 @@ async function decode(
     // Detached images cannot be told 'none'; modern engines apply EXIF by default (from-image).
     const autoOriented =
       typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('image-orientation', 'from-image');
-    return { img: el, width: el.naturalWidth, height: el.naturalHeight, autoOriented, close: () => {} };
+    return {
+      img: el, width: el.naturalWidth, height: el.naturalHeight, autoOriented,
+      close: () => { el.removeAttribute('src'); },
+    };
   } catch (e) {
     const err = new Error("Impossibile decodificare l'immagine: file corrotto o formato non supportato dal browser");
     (err as Error & { cause?: unknown }).cause = first ?? e;
@@ -196,6 +234,37 @@ async function decode(
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Pixel budget for the canvas: phones and small tablets get less memory per tab. */
+export const MOBILE_MAX_PIXELS = 16_700_000;
+export const DESKTOP_MAX_PIXELS = 40_000_000;
+export function maxCanvasPixels(env: { maxTouchPoints?: number; screenWidth?: number; screenHeight?: number }): number {
+  const touch = (env.maxTouchPoints ?? 0) > 0;
+  const short = Math.min(env.screenWidth ?? Infinity, env.screenHeight ?? Infinity);
+  return touch && short <= 1024 ? MOBILE_MAX_PIXELS : DESKTOP_MAX_PIXELS;
+}
+
+function currentMaxPixels(): number {
+  if (typeof navigator === 'undefined' || typeof screen === 'undefined') return DESKTOP_MAX_PIXELS;
+  return maxCanvasPixels({ maxTouchPoints: navigator.maxTouchPoints, screenWidth: screen.width, screenHeight: screen.height });
+}
+
+/** Frees the backing store of a canvas that is no longer needed (browsers keep it until GC otherwise). */
+function release(c: AnyCanvas | null | undefined): void {
+  if (!c) return;
+  try {
+    c.width = 0;
+    c.height = 0;
+  } catch { /* ignore */ }
+}
+
+const MAY_HAVE_ALPHA = (mime: string) => mime !== 'image/jpeg';
+
+/** Scale that makes a rotated, cropped frame cover the whole canvas (with a small safety margin). */
+export function coverScale(sw: number, sh: number, rad: number): number {
+  const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
+  return Math.max((sw * cos + sh * sin) / sw, (sw * sin + sh * cos) / sh) * 1.002;
 }
 
 function toBlob(c: AnyCanvas, mime: string, quality: number): Promise<Blob | null> {
@@ -206,46 +275,64 @@ function toBlob(c: AnyCanvas, mime: string, quality: number): Promise<Blob | nul
 export async function renderClean(
   source: Blob,
   options: PixelOptions,
-  info: { orientation?: number; mime: string },
+  info: { orientation?: number; mime: string; width?: number; height?: number },
 ): Promise<{ blob: Blob; width: number; height: number; warnings: string[] }> {
   const opts = clampOptions(options);
   const warnings: string[] = [];
-  const dec = await decode(source);
+  let mime: string;
+  if (opts.format === 'keep') {
+    mime = ['image/jpeg', 'image/png', 'image/webp'].includes(info.mime) ? info.mime : 'image/jpeg';
+  } else {
+    mime = `image/${opts.format}`;
+  }
+  // JPEG has no alpha: transparent areas would turn black, so paint them white first.
+  const flatten = mime === 'image/jpeg' && MAY_HAVE_ALPHA(info.mime);
+  const dec = await decode(source, info.mime);
+  let work: AnyCanvas | null = null;
   try {
-    const ot = orientationTransform(effectiveOrientation(info.orientation, dec.autoOriented), dec.width, dec.height);
-    const size = safeCanvasSize(ot.width, ot.height);
+    const orientation = resolveOrientation(
+      info.orientation, { width: dec.width, height: dec.height }, { width: info.width, height: info.height }, dec.autoOriented,
+    );
+    const ot = orientationTransform(orientation, dec.width, dec.height);
+    const size = safeCanvasSize(ot.width, ot.height, currentMaxPixels());
     if (size.limited) {
       warnings.push(`Immagine molto grande: ridimensionata a ${size.width}×${size.height} px per sicurezza.`);
     }
     const { width, height } = size;
 
     // 1) upright image at target size
-    let work = makeCanvas(width, height);
+    work = makeCanvas(width, height);
     let ctx = ctxOf(work);
+    if (flatten) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+    }
     ctx.imageSmoothingQuality = 'high';
     const s = size.scale;
     const m = ot.matrix;
     ctx.setTransform(m[0] * s, m[1] * s, m[2] * s, m[3] * s, m[4] * s, m[5] * s);
     ctx.drawImage(dec.img, 0, 0);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    dec.close(); // the decoded bitmap is no longer needed
 
     // 2) geometry: crop from each edge + rotate around centre, scaled to avoid empty corners
     if (opts.geometry.enabled) {
       const crop = opts.geometry.cropPct / 100;
       const rad = (opts.geometry.rotateDeg * Math.PI) / 180;
       const sw = width * (1 - 2 * crop), sh = height * (1 - 2 * crop);
-      const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
-      const cover = Math.max(
-        (sw * cos + sh * sin) / sw,
-        (sw * sin + sh * cos) / sh,
-      );
+      const cover = coverScale(sw, sh, rad);
       const next = makeCanvas(width, height);
       const c2 = ctxOf(next);
+      if (flatten) {
+        c2.fillStyle = '#ffffff';
+        c2.fillRect(0, 0, width, height);
+      }
       c2.imageSmoothingQuality = 'high';
       c2.translate(width / 2, height / 2);
       c2.rotate(rad);
       c2.scale((width / sw) * cover, (height / sh) * cover);
       c2.drawImage(work as CanvasImageSource, -width / 2, -height / 2);
+      release(work);
       work = next;
       ctx = c2;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -259,10 +346,12 @@ export async function renderClean(
       const sc = ctxOf(small);
       sc.imageSmoothingQuality = 'high';
       sc.drawImage(work as CanvasImageSource, 0, 0, sw, sh);
+      release(work);
       const back = makeCanvas(width, height);
       const bc = ctxOf(back);
       bc.imageSmoothingQuality = 'high';
       bc.drawImage(small as CanvasImageSource, 0, 0, width, height);
+      release(small);
       work = back;
       ctx = bc;
     }
@@ -281,17 +370,12 @@ export async function renderClean(
     }
 
     // 5) encode
-    let mime: string;
-    if (opts.format === 'keep') {
-      mime = ['image/jpeg', 'image/png', 'image/webp'].includes(info.mime) ? info.mime : 'image/jpeg';
-    } else {
-      mime = `image/${opts.format}`;
-    }
     const blob = await toBlob(work, mime, opts.quality);
     if (!blob) throw new Error('Impossibile codificare l\'immagine in uscita (formato non supportato dal browser).');
     if (blob.type && blob.type !== mime) warnings.push(`Il browser ha prodotto ${blob.type} invece di ${mime}.`);
     return { blob, width, height, warnings };
   } finally {
     dec.close();
+    release(work);
   }
 }
