@@ -21,6 +21,10 @@ Strumento **privacy-first** che gira interamente nel browser: rimuove i metadati
 - **Hook LLM opzionale** (Ollama o API compatibile OpenAI), spento di default.
 - Diff prima/dopo, copia, export `.txt` / `.md`. Se dopo la pulizia cambi il testo o le impostazioni (es. attivi i dati personali), il risultato viene segnalato come non aggiornato finché non premi di nuovo «Pulisci testo».
 
+## Interfaccia
+
+Tema nero/viola (chiaro o scuro, contrasto AA), carattere Inter, una colonna centrata. Il viola segna solo l'azione principale, il focus e lo stato «Verificato». Le azioni della scheda attiva stanno in una barra fissa in basso (Foto: Pulisci foto, Pulisci tutte, Scarica foto pulita, Scarica tutte (ZIP); Testo: Pulisci testo, Copia testo, Scarica .txt, Scarica .md); sotto i 640 px i pulsanti mostrano icona ed etichetta corta. Nella scheda Foto: area di caricamento, interruttore «Pixel intatti» con il pannello richiudibile «Impostazioni», coda come striscia orizzontale di miniature, anteprima grande con slider, chip di stato (GPS, C2PA, Verificato) e sezioni richiudibili per metadati, blocchi del file e limiti. Nella scheda Testo: pannello richiudibile «Opzioni» con i quattro moduli, riga compatta di metriche prima/dopo, colonne Originale | Risultato (una sola sotto i 720 px) e «Analisi dettagliata» richiudibile.
+
 ## Avvio in locale
 
 Requisiti: Node ≥ 20.

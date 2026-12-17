@@ -60,7 +60,7 @@ function Shell() {
           <ImageStudio key={`img-${resetKey}`} active={tab === 'foto'} />
         </div>
         <div id="panel-testo" role="tabpanel" aria-labelledby="tab-testo" hidden={tab !== 'testo'}>
-          <TextStudio key={`txt-${resetKey}`} />
+          <TextStudio key={`txt-${resetKey}`} active={tab === 'testo'} />
         </div>
       </main>
       <Toasts />

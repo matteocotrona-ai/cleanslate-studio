@@ -12,9 +12,12 @@ import { textRunKey, textStaleness } from '../lib/text/runState'
 import type { TextRunOptions } from '../lib/text/runState'
 import { saveFile } from '../lib/saveFile'
 import { useSession } from '../state/session'
+import ActionBar, { BarLabel } from './ActionBar'
+import Collapsible from './Collapsible'
 import DiffView from './DiffView'
+import { CopyIcon, DownloadIcon, FileIcon, SparkIcon } from './Icons'
 import LlmPanel from './LlmPanel'
-import TextMetrics from './TextMetrics'
+import TextMetrics, { TextMetricsDetails } from './TextMetrics'
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024
 
@@ -67,7 +70,7 @@ function describe(s: Summary): string {
   return text.charAt(0).toUpperCase() + text.slice(1) + '.'
 }
 
-export default function TextStudio() {
+export default function TextStudio({ active }: { active: boolean }) {
   const session = useSession()
   const id = useId()
   const [input, setInput] = useState('')
@@ -195,65 +198,79 @@ export default function TextStudio() {
     }
   }
 
+  const viewToggle = output !== null && (
+    <div className="segmented segmented-small" role="radiogroup" aria-label="Vista">
+      <button type="button" role="radio" aria-checked={view === 'side'} className="seg" onClick={() => setView('side')}>
+        Affiancati
+      </button>
+      <button type="button" role="radio" aria-checked={view === 'diff'} className="seg" onClick={() => setView('diff')}>
+        Differenze
+      </button>
+    </div>
+  )
+  const runLabel = busy ? 'Riscrittura in corso…' : 'Pulisci testo'
+
   return (
     <div className="studio text-studio">
-      <aside className="slate rail" aria-label="Passaggi di pulizia">
-        <h2 className="panel-title">Passaggi</h2>
-        <p className="help">Vengono applicati in ordine, solo quelli attivi.</p>
-
-        <fieldset className="module">
-          <legend>
-            <span className="module-num" aria-hidden="true">1</span> Invisibili e formattazione
-          </legend>
-          <Toggle label="Attivo" checked={cleanOn} onChange={setCleanOn} strong />
-          <div className={cleanOn ? '' : 'is-off'}>
-            <Toggle label="Rimuovi caratteri invisibili" checked={cleanOpts.removeInvisible} onChange={(v) => setCleanOpts({ ...cleanOpts, removeInvisible: v })} disabled={!cleanOn} />
-            <Toggle label="Normalizza spazi e a capo" checked={cleanOpts.normalizeSpaces} onChange={(v) => setCleanOpts({ ...cleanOpts, normalizeSpaces: v })} disabled={!cleanOn} />
-            <Toggle label="Normalizza la punteggiatura" checked={cleanOpts.normalizePunctuation} onChange={(v) => setCleanOpts({ ...cleanOpts, normalizePunctuation: v })} disabled={!cleanOn} />
-            <Toggle label="Rimuovi le emoji" checked={cleanOpts.removeEmoji} onChange={(v) => setCleanOpts({ ...cleanOpts, removeEmoji: v })} disabled={!cleanOn} />
-            <Toggle label="Trasforma elenchi e grassetti in prosa" checked={cleanOpts.flattenMarkdown} onChange={(v) => setCleanOpts({ ...cleanOpts, flattenMarkdown: v })} disabled={!cleanOn} />
-            <div className="field">
-              <label className="field-label" htmlFor={`${id}-dash`}>Trattini lunghi (—)</label>
-              <select id={`${id}-dash`} className="select" value={cleanOpts.dashes} disabled={!cleanOn} onChange={(e) => setCleanOpts({ ...cleanOpts, dashes: e.target.value as CleanOptions['dashes'] })}>
-                <option value="comma">Sostituisci con una virgola</option>
-                <option value="parentheses">Sostituisci con parentesi</option>
-                <option value="period">Sostituisci con un punto</option>
-                <option value="keep">Lasciali</option>
-              </select>
+      <Collapsible id="text-options" title="Opzioni" level={2} className="text-options">
+        <p className="help options-intro">Passaggi applicati in ordine, solo quelli attivi.</p>
+        <div className="modules">
+          <fieldset className="module">
+            <legend>
+              <span className="module-num" aria-hidden="true">1</span> Invisibili e formattazione
+            </legend>
+            <Toggle label="Attivo" checked={cleanOn} onChange={setCleanOn} strong />
+            <div className={cleanOn ? 'toggle-grid' : 'toggle-grid is-off'}>
+              <Toggle label="Rimuovi caratteri invisibili" checked={cleanOpts.removeInvisible} onChange={(v) => setCleanOpts({ ...cleanOpts, removeInvisible: v })} disabled={!cleanOn} />
+              <Toggle label="Normalizza spazi e a capo" checked={cleanOpts.normalizeSpaces} onChange={(v) => setCleanOpts({ ...cleanOpts, normalizeSpaces: v })} disabled={!cleanOn} />
+              <Toggle label="Normalizza la punteggiatura" checked={cleanOpts.normalizePunctuation} onChange={(v) => setCleanOpts({ ...cleanOpts, normalizePunctuation: v })} disabled={!cleanOn} />
+              <Toggle label="Rimuovi le emoji" checked={cleanOpts.removeEmoji} onChange={(v) => setCleanOpts({ ...cleanOpts, removeEmoji: v })} disabled={!cleanOn} />
+              <Toggle label="Trasforma elenchi e grassetti in prosa" checked={cleanOpts.flattenMarkdown} onChange={(v) => setCleanOpts({ ...cleanOpts, flattenMarkdown: v })} disabled={!cleanOn} />
+              <div className="field">
+                <label className="field-label" htmlFor={`${id}-dash`}>Trattini lunghi (—)</label>
+                <select id={`${id}-dash`} className="select" value={cleanOpts.dashes} disabled={!cleanOn} onChange={(e) => setCleanOpts({ ...cleanOpts, dashes: e.target.value as CleanOptions['dashes'] })}>
+                  <option value="comma">Sostituisci con una virgola</option>
+                  <option value="parentheses">Sostituisci con parentesi</option>
+                  <option value="period">Sostituisci con un punto</option>
+                  <option value="keep">Lasciali</option>
+                </select>
+              </div>
             </div>
-          </div>
-        </fieldset>
+          </fieldset>
 
-        <fieldset className="module">
-          <legend>
-            <span className="module-num" aria-hidden="true">2</span> Dati sensibili
-          </legend>
-          <Toggle label="Attivo" checked={piiOn} onChange={setPiiOn} strong />
-          <p className="help">Sostituisce i dati con segnaposto come [EMAIL].</p>
-          <div className={piiOn ? 'toggle-grid' : 'toggle-grid is-off'}>
-            {PII_LABELS.map(([k, label]) => (
-              <Toggle key={k} label={label} checked={pii[k]} onChange={(v) => setPii({ ...pii, [k]: v })} disabled={!piiOn} />
-            ))}
-          </div>
-        </fieldset>
+          <fieldset className="module">
+            <legend>
+              <span className="module-num" aria-hidden="true">2</span> Dati sensibili
+            </legend>
+            <Toggle label="Attivo" checked={piiOn} onChange={setPiiOn} strong />
+            <p className="help">Sostituisce i dati con segnaposto come [EMAIL].</p>
+            <div className={piiOn ? 'toggle-grid' : 'toggle-grid is-off'}>
+              {PII_LABELS.map(([k, label]) => (
+                <Toggle key={k} label={label} checked={pii[k]} onChange={(v) => setPii({ ...pii, [k]: v })} disabled={!piiOn} />
+              ))}
+            </div>
+          </fieldset>
 
-        <fieldset className="module">
-          <legend>
-            <span className="module-num" aria-hidden="true">3</span> Umanizzazione
-          </legend>
-          <Toggle label="Attivo" checked={humOn} onChange={setHumOn} strong />
-          <p className="help">Sostituisce formule fatte e varia il ritmo delle frasi, senza inventare contenuti.</p>
-          <Segmented label="Registro" options={REGISTERS} value={register} onChange={setRegister} disabled={!humOn} />
-          <Segmented label="Intensità" options={LEVELS} value={level} onChange={setLevel} disabled={!humOn} />
-          <button type="button" className="btn btn-quiet" onClick={newVariant} disabled={!humOn || empty}>
-            Nuova variante
-          </button>
-        </fieldset>
+          <fieldset className="module">
+            <legend>
+              <span className="module-num" aria-hidden="true">3</span> Umanizzazione
+            </legend>
+            <Toggle label="Attivo" checked={humOn} onChange={setHumOn} strong />
+            <p className="help">Sostituisce formule fatte e varia il ritmo delle frasi, senza inventare contenuti.</p>
+            <Segmented label="Registro" options={REGISTERS} value={register} onChange={setRegister} disabled={!humOn} />
+            <Segmented label="Intensità" options={LEVELS} value={level} onChange={setLevel} disabled={!humOn} />
+            <button type="button" className="btn btn-ghost btn-small" onClick={newVariant} disabled={!humOn || empty}>
+              Nuova variante
+            </button>
+          </fieldset>
+        </div>
 
         <LlmPanel value={llm} onChange={setLlm} />
-      </aside>
+      </Collapsible>
 
-      <section className="workbench text-work" aria-label="Testo">
+      {!empty && <TextMetrics before={before} after={stale ? null : after} />}
+
+      <section className="text-work" aria-label="Testo">
         <div className={`text-cols ${view === 'diff' && output !== null ? 'is-diff' : ''}`}>
           <div className="text-col">
             <div className="col-head">
@@ -272,7 +289,8 @@ export default function TextStudio() {
               data-testid="text-input"
             />
             <div className="file-row">
-              <label className="btn btn-quiet file-btn">
+              <label className="btn btn-ghost btn-small file-btn">
+                <FileIcon size={16} />
                 Apri file di testo
                 <input type="file" accept=".txt,.md,.markdown,.csv,text/plain,text/markdown,text/csv" className="visually-hidden-input" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = '' }} />
               </label>
@@ -290,6 +308,7 @@ export default function TextStudio() {
                 <span className="counter legend">
                   <del>rimosso</del> <ins>aggiunto</ins>
                 </span>
+                {viewToggle}
               </div>
               <DiffView before={outputFor} after={output} />
             </div>
@@ -302,6 +321,7 @@ export default function TextStudio() {
                     {fmtInt(output.length)} caratteri, {fmtInt(countWords(output))} parole
                   </span>
                 )}
+                {viewToggle}
               </div>
               <textarea
                 id={`${id}-out`}
@@ -316,27 +336,6 @@ export default function TextStudio() {
           )}
         </div>
 
-        <div className="text-actions">
-          <button type="button" className="btn btn-primary" onClick={() => void run()} disabled={empty || busy}>
-            {busy ? 'Riscrittura in corso…' : 'Pulisci testo'}
-          </button>
-          {empty && <span className="help">Incolla un testo o apri un file per iniziare.</span>}
-          {output !== null && (
-            <>
-              <div className="segmented segmented-small" role="radiogroup" aria-label="Vista">
-                <button type="button" role="radio" aria-checked={view === 'side'} className="seg" onClick={() => setView('side')}>
-                  Affiancati
-                </button>
-                <button type="button" role="radio" aria-checked={view === 'diff'} className="seg" onClick={() => setView('diff')}>
-                  Differenze
-                </button>
-              </div>
-              <button type="button" className="btn btn-proof" onClick={() => void copy()}>Copia testo</button>
-              <button type="button" className="btn btn-quiet" onClick={() => void download('txt')}>Scarica .txt</button>
-              <button type="button" className="btn btn-quiet" onClick={() => void download('md')}>Scarica .md</button>
-            </>
-          )}
-        </div>
         {summary && (
           <p className="run-summary" role="status">
             {describe(summary)}
@@ -349,9 +348,42 @@ export default function TextStudio() {
               : 'Impostazioni cambiate dopo la pulizia: il risultato non le applica ancora. Premi di nuovo «Pulisci testo» prima di copiarlo o scaricarlo.'}
           </p>
         )}
-
-        {!empty && <TextMetrics before={before} after={stale ? null : after} />}
       </section>
+
+      {!empty && <TextMetricsDetails before={before} after={stale ? null : after} />}
+
+      {active && (
+        <ActionBar
+          summary={
+            empty ? (
+              <span>Incolla un testo o apri un file per iniziare.</span>
+            ) : (
+              <span className="summary-main">{fmtInt(countWords(input))} parole</span>
+            )
+          }
+        >
+          <div className="action-group">
+            <button type="button" className="btn btn-primary" onClick={() => void run()} disabled={empty || busy} aria-label={runLabel}>
+              <SparkIcon />
+              <BarLabel full={runLabel} short={busy ? 'In corso…' : 'Pulisci'} />
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => void copy()} disabled={output === null} aria-label="Copia testo">
+              <CopyIcon />
+              <BarLabel full="Copia testo" short="Copia" />
+            </button>
+          </div>
+          <div className="action-group">
+            <button type="button" className="btn btn-ghost" onClick={() => void download('txt')} disabled={output === null} aria-label="Scarica .txt">
+              <DownloadIcon />
+              <BarLabel full="Scarica .txt" short=".txt" />
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => void download('md')} disabled={output === null} aria-label="Scarica .md">
+              <DownloadIcon />
+              <BarLabel full="Scarica .md" short=".md" />
+            </button>
+          </div>
+        </ActionBar>
+      )}
     </div>
   )
 }

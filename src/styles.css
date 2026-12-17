@@ -589,6 +589,10 @@ html[data-theme='light'] .seg[aria-checked='true'] {
     background-color var(--speed),
     color var(--speed);
 }
+.segmented-small .seg {
+  min-height: 26px;
+  padding: 0 10px;
+}
 .seg:hover:not(:disabled) {
   color: var(--text);
 }
@@ -1277,27 +1281,22 @@ thead th {
 
 /* ---------- text studio ---------- */
 
-.text-studio {
-  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
-  align-items: start;
-  gap: 24px;
+.options-intro {
+  margin-bottom: 16px;
 }
-.rail {
+.modules {
   display: grid;
-  gap: 12px;
-}
-.panel-title {
-  font-size: var(--fs-md);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 24px 32px;
 }
 .module {
   margin: 0;
+  padding: 0;
+  border: 0;
   min-width: 0;
-  padding: 14px 16px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-panel);
-  background: var(--panel);
   display: grid;
   gap: 10px;
+  align-content: start;
 }
 fieldset.module legend {
   float: left;
@@ -1317,10 +1316,11 @@ fieldset.module legend + * {
   border-radius: var(--r-chip);
   border: 1px solid var(--border);
   font-size: 12px;
+  font-weight: 600;
   color: var(--muted);
   vertical-align: 1px;
 }
-.module .is-off {
+.is-off {
   opacity: 0.6;
 }
 .module > .btn {
@@ -1333,26 +1333,90 @@ fieldset.module legend + * {
 .check-strong label {
   font-weight: 600;
 }
-details.module > summary {
+
+.llm {
+  margin-top: 20px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.llm > summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 8px 12px;
+  padding: 12px 0 0;
   font-weight: 600;
   cursor: pointer;
   list-style: none;
+  border-radius: var(--r-ctl);
 }
-details.module > summary::-webkit-details-marker {
+.llm > summary::-webkit-details-marker {
   display: none;
 }
 .llm-title {
-  flex: 1 1 180px;
+  flex: 1 1 200px;
 }
-.module-body {
+.llm[open] > summary .icon-chevron {
+  transform: rotate(180deg);
+}
+.llm-body {
   display: grid;
-  gap: 10px;
-  padding-top: 10px;
+  gap: 12px;
+  padding-top: 14px;
+  max-width: 640px;
+}
+.llm[open] > .llm-body {
+  animation: panel-open var(--speed) ease-out;
+}
+
+/* Compact before/after metrics above the columns. */
+.metrics {
+  display: grid;
+  gap: 8px;
+}
+.metrics-row {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--panel);
+}
+.stat {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  min-width: 0;
+}
+.stat + .stat {
+  border-left: 1px solid var(--border);
+}
+.stat dt {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.stat dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+.stat-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.stat-cap {
+  font-size: 12px;
+  color: var(--muted);
+}
+.stat-num {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.disclaimer {
+  font-size: var(--fs-sm);
+  color: var(--muted);
 }
 
 .text-work {
@@ -1367,15 +1431,18 @@ details.module > summary::-webkit-details-marker {
 .text-col {
   display: grid;
   gap: 8px;
-  grid-template-rows: auto 1fr auto;
+  align-content: start;
   min-width: 0;
 }
 .col-head {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 4px 12px;
+  min-height: 36px;
+}
+.col-head .counter {
+  margin-right: auto;
 }
 .col-title {
   font-weight: 600;
@@ -1455,10 +1522,6 @@ details.module > summary::-webkit-details-marker {
   font-size: var(--fs-sm);
 }
 
-.metrics {
-  display: grid;
-  gap: 12px;
-}
 .metrics-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
@@ -1484,10 +1547,6 @@ details.module > summary::-webkit-details-marker {
   font-size: var(--fs-md);
   color: var(--muted);
   margin-left: 4px;
-}
-.disclaimer {
-  font-size: var(--fs-sm);
-  color: var(--muted);
 }
 .breakdown {
   list-style: none;
@@ -1536,6 +1595,9 @@ details.module > summary::-webkit-details-marker {
   gap: 16px;
   align-content: start;
   min-width: 0;
+}
+.metrics-side > .muted {
+  font-size: var(--fs-sm);
 }
 .finding {
   display: grid;
@@ -1718,9 +1780,6 @@ html[data-theme='light'] .toast {
 /* ---------- responsive ---------- */
 
 @media (max-width: 900px) {
-  .text-studio {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .metrics-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1761,6 +1820,27 @@ html[data-theme='light'] .toast {
   }
   .text-cols {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .text-box {
+    min-height: 200px;
+  }
+  .metrics-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stat:nth-child(odd) {
+    border-left: 0;
+  }
+  .stat:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+  .stat {
+    padding: 10px 12px;
+  }
+  .stat dd {
+    gap: 2px 10px;
+  }
+  .stat-num {
+    font-size: var(--fs-md);
   }
   .compare-side {
     grid-template-columns: minmax(0, 1fr);

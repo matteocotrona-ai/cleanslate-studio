@@ -165,6 +165,11 @@ try {
 
       // Text flow
       await page.getByRole('tab', { name: 'Testo' }).click()
+      const bar = page.locator('.action-bar')
+      check((await bar.count()) === 1, 'only the active tab renders an action bar')
+      for (const name of ['Pulisci testo', 'Copia', 'Scarica .txt', '.md']) {
+        check((await bar.getByRole('button', { name }).count()) === 1, `text action bar holds "${name}"`)
+      }
       const input = page.getByTestId('text-input')
       await input.click()
       await page.keyboard.insertText(
@@ -179,9 +184,13 @@ try {
       check(ha === '0', `hidden chars after = ${ha}`)
       const out = await page.getByTestId('text-output').inputValue()
       check(!out.includes('\u200B') && out.includes('[EMAIL]'), 'output cleaned and e-mail redacted')
+      const panes = await page.locator('.text-col').evaluateAll((els) => els.slice(0, 2).map((e) => e.getBoundingClientRect().toJSON()))
+      if (vp.width >= 1280) check(panes.length === 2 && Math.abs(panes[0].top - panes[1].top) < 1, 'Originale and Risultato side by side')
+      if (vp.width <= 360) check(panes.length === 2 && panes[1].top >= panes[0].bottom - 1, 'Originale and Risultato stacked')
       await page.screenshot({ path: path.join(SHOTS, `${tag}-3-text.png`), fullPage: true })
       check(await noHorizontalScroll(page), 'no horizontal scroll (Testo)')
 
+      await page.getByRole('button', { name: 'Opzioni' }).click()
       const piiActive = page.locator('fieldset', { hasText: 'Dati sensibili' }).getByLabel('Attivo')
       await piiActive.uncheck()
       check(await page.getByTestId('text-stale').isVisible(), 'stale message after toggling PII')

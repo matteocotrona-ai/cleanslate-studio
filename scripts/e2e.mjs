@@ -272,6 +272,7 @@ try {
   const destT = path.join(work, 'testo-pulito.txt')
   const tb = (await download(page, page.getByRole('button', { name: 'Scarica .txt' }), destT)).toString('utf8')
   check(tb === out, 'downloaded .txt equals the output textarea')
+  await page.getByRole('button', { name: 'Opzioni' }).click()
   check(await page.getByRole('radio', { name: 'Conservativo' }).isVisible(), 'intensity labels: Conservativo / Moderato / Marcato')
   check(
     (await page.getByRole('radio', { name: 'Moderato' }).count()) === 1 && (await page.getByRole('radio', { name: 'Marcato' }).count()) === 1,

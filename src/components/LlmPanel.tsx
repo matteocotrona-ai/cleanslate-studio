@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { LlmConfig } from '../lib/text/llm'
 import { isArtifactHost } from '../lib/saveFile'
+import { ChevronIcon } from './Icons'
 import { Slider } from './SettingsPanel'
 
 type Props = { value: LlmConfig; onChange: (c: LlmConfig) => void }
@@ -12,14 +13,15 @@ export default function LlmPanel({ value, onChange }: Props) {
   const artifact = isArtifactHost()
 
   return (
-    <details className="module llm">
+    <details className="llm">
       <summary>
         <span className="llm-title">
           <span className="module-num" aria-hidden="true">4</span> Riscrittura con LLM (facoltativa)
         </span>
         <span className={`chip ${value.enabled ? 'chip-on' : ''}`}>{value.enabled ? 'Attiva' : 'Spenta'}</span>
+        <ChevronIcon />
       </summary>
-      <div className="module-body">
+      <div className="llm-body">
         <p className="help">
           Invia il testo, già pulito dai passi precedenti, al modello che indichi tu: è l'unico punto in cui un testo
           esce da questa pagina. Funziona con Ollama sul tuo computer o con un servizio compatibile con le API OpenAI.
