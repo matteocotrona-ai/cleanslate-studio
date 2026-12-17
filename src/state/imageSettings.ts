@@ -1,0 +1,56 @@
+import { clampOptions, PRESETS } from '../lib/image/presets'
+import type { PixelOptions, PresetId } from '../lib/image/presets'
+import { readStored, writeStored } from './session'
+
+export type ImageSettings = {
+  /** Lossless metadata removal only (default). Off = canvas re-encode with anti-recognition options. */
+  pixelIntact: boolean
+  keepOrientation: boolean
+  keepICC: boolean
+  preset: PresetId | 'custom'
+  pixel: PixelOptions
+}
+
+export const DEFAULT_IMAGE_SETTINGS: ImageSettings = {
+  pixelIntact: true,
+  keepOrientation: true,
+  keepICC: false,
+  preset: 'balanced',
+  pixel: PRESETS.balanced,
+}
+
+const KEY = 'cleanslate.imageSettings.v1'
+const FORMATS = new Set(['keep', 'jpeg', 'png', 'webp'])
+const PRESET_IDS = new Set(['metadata', 'light', 'balanced', 'max', 'custom'])
+
+/** Reads persisted settings, ignoring anything malformed. */
+export function loadImageSettings(): ImageSettings {
+  const raw = readStored(KEY)
+  if (!raw) return DEFAULT_IMAGE_SETTINGS
+  try {
+    const p = JSON.parse(raw) as Partial<ImageSettings>
+    const d = DEFAULT_IMAGE_SETTINGS
+    const px = (p.pixel ?? {}) as Partial<PixelOptions>
+    const pixel = clampOptions({
+      resample: { ...d.pixel.resample, ...px.resample },
+      noise: { ...d.pixel.noise, ...px.noise },
+      geometry: { ...d.pixel.geometry, ...px.geometry },
+      jitter: { ...d.pixel.jitter, ...px.jitter },
+      quality: typeof px.quality === 'number' ? px.quality : d.pixel.quality,
+      format: FORMATS.has(px.format as string) ? (px.format as PixelOptions['format']) : d.pixel.format,
+    })
+    return {
+      pixelIntact: typeof p.pixelIntact === 'boolean' ? p.pixelIntact : d.pixelIntact,
+      keepOrientation: typeof p.keepOrientation === 'boolean' ? p.keepOrientation : d.keepOrientation,
+      keepICC: typeof p.keepICC === 'boolean' ? p.keepICC : d.keepICC,
+      preset: PRESET_IDS.has(p.preset as string) ? (p.preset as ImageSettings['preset']) : d.preset,
+      pixel,
+    }
+  } catch {
+    return DEFAULT_IMAGE_SETTINGS
+  }
+}
+
+export function saveImageSettings(s: ImageSettings): void {
+  writeStored(KEY, JSON.stringify(s))
+}
