@@ -103,7 +103,16 @@ function inspectJpeg(b: Uint8Array): { blocks: Block[]; truncated: boolean } {
   let sawEoi = false
   let sawSos = false
   while (pos < len) {
-    if (b[pos] !== 0xff) throw new CorruptFileError()
+    if (b[pos] !== 0xff) {
+      // Extraneous bytes between segments (some encoders/editors leave padding): skip to the next
+      // marker and report them as a removable block instead of refusing the file.
+      let next = pos
+      while (next < len && b[next] !== 0xff) next++
+      if (next >= len && !sawSos) throw new CorruptFileError()
+      blocks.push({ kind: 'GARBAGE', label: 'Byte estranei tra segmenti', offset: pos, length: next - pos, category: 'other' })
+      pos = next
+      continue
+    }
     const start = pos
     while (pos < len && b[pos] === 0xff) pos++ // fill bytes
     if (pos >= len) throw new CorruptFileError()
@@ -189,6 +198,11 @@ function crc32(b: Uint8Array, start: number, end: number): number {
 function pngCategory(b: Uint8Array, type: string, dataOff: number): { category: Category; label: string } {
   if (PNG_STRUCT.has(type)) return { category: 'structure', label: `Struttura (${type})` }
   if (type === 'IDAT' || type === 'fdAT') return { category: 'image', label: `Dati immagine (${type})` }
+  // Uppercase first letter = critical chunk: a decoder must understand it (e.g. Apple CgBI changes
+  // how IDAT is coded). Dropping or ignoring it would silently change the image.
+  if (type.charCodeAt(0) >= 0x41 && type.charCodeAt(0) <= 0x5a) {
+    throw new UnsupportedFormatError(`PNG con chunk critico sconosciuto (${type}): non supportato`)
+  }
   if (type === 'iTXt' && startsWith(b, dataOff, 'XML:com.adobe.xmp\0')) return { category: 'xmp', label: 'XMP (iTXt)' }
   if (type === 'tEXt' || type === 'zTXt' || type === 'iTXt') {
     let k = ''

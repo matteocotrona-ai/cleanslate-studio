@@ -210,18 +210,17 @@ export async function readMetadata(buf: Uint8Array): Promise<MetaReport> {
   let ex: Record<string, any> = {}
   let src: Uint8Array = buf
   if (format === 'webp') {
-    // exifr can't read RIFF: wrap the EXIF chunk payload in a minimal JPEG.
+    // exifr can't read RIFF: hand it the EXIF chunk's TIFF payload ("II*\0" / "MM\0*"), which it parses
+    // as a TIFF file. (Wrapping it in a JPEG APP1 overflowed the 16-bit segment length above 64 KB.)
     const blk = blocks.find(x => x.kind === 'EXIF')
+    src = new Uint8Array(0)
     if (blk) {
       let payload = buf.subarray(blk.offset + 8, blk.offset + 8 + u32le(buf, blk.offset + 4))
       if (ascii(payload, 0, 6) === 'Exif\0\0') payload = payload.subarray(6)
-      const len = payload.length + 8
-      const w = new Uint8Array(len + 6)
-      w.set([0xff, 0xd8, 0xff, 0xe1, (len >> 8) & 0xff, len & 0xff, 0x45, 0x78, 0x69, 0x66, 0, 0], 0)
-      w.set(payload, 12)
-      w.set([0xff, 0xd9], 12 + payload.length)
-      src = w
-    } else src = new Uint8Array(0)
+      const tiff = ascii(payload, 0, 4)
+      if (tiff === 'II*\0' || tiff === 'MM\0*') src = payload.slice()
+      else warnings.push('Blocco EXIF del WebP non riconosciuto: non è stato possibile leggerlo.')
+    }
   }
   if (src.length && (format === 'jpeg' || format === 'png' || format === 'webp' || format === 'heic')) {
     try {
