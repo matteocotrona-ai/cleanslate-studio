@@ -155,6 +155,56 @@ def make_meta_webp():
     (OUT / "meta.webp").write_bytes(buf.getvalue())
 
 
+def make_names_jpg():
+    """Ordinary names that contain AI tool names as substrings: must not be flagged."""
+    e = Image.new("RGB", (1, 1)).getexif()
+    e[0x013B] = "Leonardo Bianchi"  # Artist
+    e[0x8298] = "Studio Gemini"  # Copyright
+    e[0x0131] = "Influx Photo 2.1"  # Software
+    buf = io.BytesIO()
+    gradient(16, 16).save(buf, "JPEG", quality=85, exif=e.tobytes())
+    (OUT / "names.jpg").write_bytes(buf.getvalue())
+
+
+def orientation_exif(o):
+    e = Image.new("RGB", (1, 1)).getexif()
+    e[0x0112] = o
+    return e.tobytes()
+
+
+def make_orient6_webp_png():
+    """Landscape 64x48 pixels stored with EXIF orientation 6: upright the photo is portrait (48x64)."""
+    buf = io.BytesIO()
+    gradient(64, 48).save(buf, "WEBP", quality=80, method=4, exif=orientation_exif(6))
+    (OUT / "orient6.webp").write_bytes(buf.getvalue())
+    sig, rest = png_idat_chunks(gradient(64, 48))
+    ihdr_len = 8 + 13 + 4
+    exif = orientation_exif(6)[6:]  # eXIf holds TIFF data without "Exif\0\0"
+    (OUT / "orient6.png").write_bytes(sig + rest[:ihdr_len] + chunk(b"eXIf", exif) + rest[ihdr_len:])
+
+
+def make_heic():
+    """HEIC fixtures (needs pillow-heif, e.g. in a scratch venv: pip install pillow-heif).
+
+    sample.heic: portrait 48x64 with EXIF (Make/Model/DateTime).
+    sample-irot.heic: landscape 64x48 coded image with an irot box (from EXIF orientation 6),
+    i.e. upright it is portrait 48x64.
+    """
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except ImportError:
+        print("pillow-heif not installed: HEIC fixtures skipped")
+        return []
+    e = Image.new("RGB", (1, 1)).getexif()
+    e[0x010F] = "TestCam"
+    e[0x0110] = "X100"
+    e[0x0132] = "2024:05:17 10:30:00"
+    gradient(48, 64).save(OUT / "sample.heic", format="HEIF", quality=80, exif=e.tobytes())
+    gradient(64, 48).save(OUT / "sample-irot.heic", format="HEIF", quality=80, exif=orientation_exif(6))
+    return ["sample.heic", "sample-irot.heic"]
+
+
 def describe_jpeg(data):
     out, pos = [], 2
     while pos < len(data):
@@ -199,8 +249,14 @@ if __name__ == "__main__":
     make_ai_png()
     make_plain_png()
     make_meta_webp()
+    make_names_jpg()
+    make_orient6_webp_png()
+    heic = make_heic()
+    for name in heic:
+        print(f"== {name} ({(OUT / name).stat().st_size} bytes)")
     for name, fn in [("gps.jpg", describe_jpeg), ("orient6.jpg", describe_jpeg), ("ai.png", describe_png),
-                     ("plain.png", describe_png), ("meta.webp", describe_webp)]:
+                     ("plain.png", describe_png), ("meta.webp", describe_webp), ("names.jpg", describe_jpeg),
+                     ("orient6.webp", describe_webp), ("orient6.png", describe_png)]:
         data = (OUT / name).read_bytes()
         print(f"== {name} ({len(data)} bytes)")
         for line in fn(data):
