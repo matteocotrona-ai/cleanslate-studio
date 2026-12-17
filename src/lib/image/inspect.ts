@@ -74,7 +74,12 @@ const startsWith = (b: Uint8Array, o: number, s: string) => ascii(b, o, s.length
 function jpegApp(b: Uint8Array, marker: number, dataOff: number): { category: Category; label: string } {
   const n = marker - 0xe0
   const kind = `APP${n}`
-  if (marker === 0xe0) return { category: 'structure', label: startsWith(b, dataOff, 'JFIF\0') ? 'JFIF (APP0)' : `${kind} (JFXX)` }
+  if (marker === 0xe0) {
+    if (!startsWith(b, dataOff, 'JFIF\0')) return { category: 'other', label: startsWith(b, dataOff, 'JFXX\0') ? 'Miniatura JFXX (APP0)' : `${kind} sconosciuto` }
+    // JFIF may embed an uncompressed RGB thumbnail (Xthumb/Ythumb at +12/+13)
+    if (b[dataOff + 12] * b[dataOff + 13] > 0) return { category: 'other', label: 'JFIF con miniatura (APP0)' }
+    return { category: 'structure', label: 'JFIF (APP0)' }
+  }
   if (marker === 0xe1) {
     if (startsWith(b, dataOff, 'Exif\0\0')) return { category: 'exif', label: 'EXIF (APP1)' }
     if (startsWith(b, dataOff, 'http://ns.adobe.com/xap/1.0/\0')) return { category: 'xmp', label: 'XMP (APP1)' }
@@ -133,7 +138,7 @@ function inspectJpeg(b: Uint8Array): { blocks: Block[]; truncated: boolean } {
       pos = end
       continue
     }
-    let category: Category = 'structure'
+    let category: Category = 'other'
     let label = `Segmento 0x${marker.toString(16).toUpperCase()}`
     let kind = `M${marker.toString(16).toUpperCase()}`
     if (marker >= 0xe0 && marker <= 0xef) {
@@ -143,10 +148,14 @@ function inspectJpeg(b: Uint8Array): { blocks: Block[]; truncated: boolean } {
       kind = `APP${marker - 0xe0}`
     } else if (marker === 0xfe) {
       category = 'comment'; label = 'Commento (COM)'; kind = 'COM'
-    } else if (marker === 0xdb) { label = 'Tabelle quantizzazione (DQT)'; kind = 'DQT' }
-    else if (marker === 0xc4) { label = 'Tabelle Huffman (DHT)'; kind = 'DHT' }
-    else if (marker === 0xdd) { label = 'Restart interval (DRI)'; kind = 'DRI' }
-    else if (marker >= 0xc0 && marker <= 0xcf) { label = 'Frame (SOF)'; kind = `SOF${marker - 0xc0}` }
+    } else if (marker === 0xdb) { category = 'structure'; label = 'Tabelle quantizzazione (DQT)'; kind = 'DQT' }
+    else if (marker === 0xc4) { category = 'structure'; label = 'Tabelle Huffman (DHT)'; kind = 'DHT' }
+    else if (marker === 0xcc) { category = 'structure'; label = 'Condizionamento aritmetico (DAC)'; kind = 'DAC' }
+    else if (marker === 0xdd) { category = 'structure'; label = 'Restart interval (DRI)'; kind = 'DRI' }
+    else if (marker === 0xdc) { category = 'structure'; label = 'Numero di righe (DNL)'; kind = 'DNL' }
+    else if (marker === 0xde) { category = 'structure'; label = 'Gerarchico (DHP)'; kind = 'DHP' }
+    else if (marker === 0xdf) { category = 'structure'; label = 'Espansione (EXP)'; kind = 'EXP' }
+    else if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc8) { category = 'structure'; label = 'Frame (SOF)'; kind = `SOF${marker - 0xc0}` }
     blocks.push({ kind, label, offset: start, length: end - start, category })
     pos = end
   }

@@ -1,6 +1,6 @@
 import { inspect, UnsupportedFormatError } from './inspect'
 import type { Block, Category } from './inspect'
-import { u16be, u32be, u32le } from './bytes'
+import { u16be, u32be, u32le, ascii } from './bytes'
 
 export type StripOptions = { keepOrientation: boolean; keepICC: boolean }
 export const DEFAULT_STRIP_OPTIONS: StripOptions = { keepOrientation: true, keepICC: false }
@@ -65,6 +65,15 @@ function isMinimalOrientation(buf: Uint8Array, blk: Block): boolean {
   return ifd + 14 <= end && r16(ifd + 2) === 0x0112
 }
 
+/** 18-byte JFIF APP0: same version/units/density, Xthumb = Ythumb = 0. */
+function rewriteJfif(buf: Uint8Array, b: Block): Uint8Array {
+  const d = b.offset + 4
+  return new Uint8Array([
+    0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00,
+    buf[d + 5], buf[d + 6], buf[d + 7], buf[d + 8], buf[d + 9], buf[d + 10], buf[d + 11], 0, 0,
+  ])
+}
+
 // ---------- strip ----------
 
 export function strip(buf: Uint8Array, opts: StripOptions): StripResult {
@@ -84,11 +93,24 @@ export function strip(buf: Uint8Array, opts: StripOptions): StripResult {
       const ex = info.blocks.find((b) => b.kind === 'APP1' && b.category === 'exif')
       if (ex) orientation = readOrientation(buf, ex)
     }
-    const insertAfter = kept.length > 1 && kept[1].kind === 'APP0' ? 1 : 0
-    kept.forEach((b, i) => {
+    const isJfif = (x?: Block) => !!x && x.kind === 'APP0' && ascii(buf, x.offset + 4, 5) === 'JFIF\0'
+    let inserted = orientation === null || orientation === 1
+    const maybeInsert = () => {
+      if (!inserted) { parts.push(buildOrientationApp1(orientation as number)); inserted = true }
+    }
+    for (const b of info.blocks) {
+      if (isRemovable(b, opts)) {
+        // JFIF APP0 carrying a thumbnail: replace with a thumbnail-free 18-byte JFIF header
+        if (isJfif(b)) {
+          parts.push(rewriteJfif(buf, b))
+          maybeInsert()
+        }
+        continue
+      }
       parts.push(slice(b))
-      if (i === insertAfter && orientation !== null && orientation !== 1) parts.push(buildOrientationApp1(orientation))
-    })
+      if (b.kind === 'SOI' && !isJfif(info.blocks[1])) maybeInsert()
+      if (isJfif(b)) maybeInsert()
+    }
   } else {
     for (const b of kept) parts.push(slice(b))
   }

@@ -174,3 +174,73 @@ describe('errors', () => {
     expect(() => strip(b, DEFAULT_STRIP_OPTIONS)).toThrow(UnsupportedFormatError)
   })
 })
+
+describe('jpeg APP0 / unknown markers (fix round 1)', () => {
+  const seg = (marker: number, payload: number[]) => {
+    const len = payload.length + 2
+    return [0xff, marker, len >> 8, len & 0xff, ...payload]
+  }
+  const asc = (s: string) => [...s].map((c) => c.charCodeAt(0))
+  const SECRET = asc('SECRET-THUMB-DATA')
+  const withSegs = (segs: number[][], at = 'afterSoi') => {
+    const g = load('gps.jpg')
+    const pos = at === 'afterSoi' ? 2 : 2
+    const extra = segs.flat()
+    const o = new Uint8Array(g.length + extra.length)
+    o.set(g.subarray(0, pos)); o.set(extra, pos); o.set(g.subarray(pos), pos + extra.length)
+    return o
+  }
+  const contains = (b: Uint8Array, s: number[]) => Buffer.from(b).includes(Buffer.from(s))
+  const jfif = (xt: number, yt: number, extra: number[]) =>
+    seg(0xe0, [...asc('JFIF\0'), 1, 2, 1, 0, 72, 0, 72, xt, yt, ...extra])
+
+  it('JFXX APP0 is removed and flagged', () => {
+    const o = withSegs([seg(0xe0, [...asc('JFXX\0'), 0x10, ...SECRET])])
+    const r = strip(o, DEFAULT_STRIP_OPTIONS)
+    expect(contains(r.bytes, SECRET)).toBe(false)
+    expect(verifyClean(o, DEFAULT_STRIP_OPTIONS).ok).toBe(false)
+    expect(verifyClean(r.bytes, DEFAULT_STRIP_OPTIONS).ok).toBe(true)
+  })
+  it('vendor APP0 is removed', () => {
+    const o = withSegs([seg(0xe0, [...asc('VENDOR\0'), ...SECRET])])
+    expect(contains(strip(o, none).bytes, SECRET)).toBe(false)
+  })
+  it.each([0xf0, 0xf5, 0xfd])('marker FF%s segment is removed', (m) => {
+    const o = withSegs([seg(m, SECRET)])
+    expect(verifyClean(o, none).ok).toBe(false)
+    const r = strip(o, none)
+    expect(contains(r.bytes, SECRET)).toBe(false)
+    expect(verifyClean(r.bytes, none).ok).toBe(true)
+  })
+  it('JFIF thumbnail is replaced by an 18-byte thumbnail-free JFIF', () => {
+    const o = withSegs([jfif(2, 2, [...SECRET, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0].slice(0, 12))])
+    const info = inspect(o).blocks.find((b) => b.kind === 'APP0')!
+    expect(info.category).toBe('other')
+    expect(verifyClean(o, none).ok).toBe(false)
+    const r = strip(o, none)
+    expect(contains(r.bytes, SECRET)).toBe(false)
+    const bl = inspect(r.bytes).blocks
+    expect(bl[1]).toMatchObject({ kind: 'APP0', category: 'structure', length: 18 })
+    expect([...r.bytes.subarray(bl[1].offset + 9, bl[1].offset + 18)]).toEqual([1, 2, 1, 0, 72, 0, 72, 0, 0])
+    expect(r.removed.some((b) => b.kind === 'APP0')).toBe(true)
+    expect(verifyClean(r.bytes, none).ok).toBe(true)
+    expect(imageDataFingerprint(r.bytes)).toEqual(imageDataFingerprint(load('gps.jpg')))
+  })
+  it('JFIF thumbnail + orientation: APP1 comes right after rewritten JFIF', () => {
+    const g = load('orient6.jpg')
+    const o = new Uint8Array(g.length + 21)
+    const j = jfif(1, 1, [1, 2, 3])
+    expect(j.length).toBe(21)
+    o.set(g.subarray(0, 2)); o.set(j, 2); o.set(g.subarray(2), 23)
+    const r = strip(o, DEFAULT_STRIP_OPTIONS)
+    const bl = inspect(r.bytes).blocks
+    expect(bl.map((b) => b.kind).slice(0, 3)).toEqual(['SOI', 'APP0', 'APP1'])
+    expect(verifyClean(r.bytes, DEFAULT_STRIP_OPTIONS).ok).toBe(true)
+  })
+  it('plain JFIF without thumbnail is kept verbatim', () => {
+    const o = withSegs([jfif(0, 0, [])])
+    const r = strip(o, none)
+    expect(r.kept.some((b) => b.kind === 'APP0')).toBe(true)
+    expect(contains(r.bytes, jfif(0, 0, []))).toBe(true)
+  })
+})
