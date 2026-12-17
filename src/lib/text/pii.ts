@@ -24,6 +24,12 @@ const FIRST_NAMES = [
 ]
 const CAPWORD = "\\p{Lu}[\\p{Ll}'’]+"
 
+/**
+ * E-mail address. The left boundary and the bounded local part / labels keep it linear: without them
+ * a long token with no "@" is rescanned from every position (quadratic, freezes the tab).
+ */
+export const EMAIL_RE = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,8}\.\p{L}{2,63}/gu
+
 const ph = (name: string) => `[${name}]`
 const valid = (d: number, m: number) => d >= 1 && d <= 31 && m >= 1 && m <= 12
 
@@ -73,7 +79,7 @@ export function redactPII(text: string, t: PiiToggles): { text: string; counts: 
       return ph('URL') + trail
     })
   }
-  if (t.email) sub('EMAIL', /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu)
+  if (t.email) sub('EMAIL', EMAIL_RE)
   if (t.idCodes) {
     sub('CF/IBAN', /\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?\b/g)
     sub('CF/IBAN', /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g)

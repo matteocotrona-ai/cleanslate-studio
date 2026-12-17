@@ -221,3 +221,34 @@ describe('llm', () => {
     expect(buildRewritePrompt('x', 'natural', 'moderate', 'en')).toMatch(/Rewrite/)
   })
 })
+
+describe('long single tokens stay fast (no quadratic e-mail scan)', () => {
+  const N = 300_000
+  const shapes: [string, string][] = [
+    ['letters', 'a'.repeat(N)],
+    ['dotted', 'a.'.repeat(N / 2)],
+    ['plus/percent', 'a+b%c_'.repeat(N / 6)],
+    ['@ without domain', 'a'.repeat(N - 1) + '@'],
+    ['many @', 'a@'.repeat(N / 2)],
+    ['long domain', 'a@' + 'b'.repeat(N - 2)],
+    ['digits', '1'.repeat(N)],
+  ]
+  it.each(shapes)('%s: redactPII < 500 ms', (_n, token) => {
+    const t0 = performance.now()
+    redactPII(`Scrivi a ${token} grazie.`, { ...DEFAULT_PII_TOGGLES, name: true })
+    expect(performance.now() - t0).toBeLessThan(500)
+  })
+  it.each(shapes)('%s: humanize < 500 ms', (_n, token) => {
+    const t0 = performance.now()
+    humanize(`Scrivi a ${token} grazie.`, { register: 'natural', level: 'strong', seed: 1 })
+    expect(performance.now() - t0).toBeLessThan(500)
+  })
+  it('e-mail addresses are still redacted and protected', () => {
+    expect(redactPII('Scrivi a mario.rossi@example.com o a anna@mail.posta.it.', DEFAULT_PII_TOGGLES).text)
+      .toBe('Scrivi a [EMAIL] o a [EMAIL].')
+    // RFC 5321 limits: local part up to 64 characters, labels up to 63.
+    expect(redactPII('x'.repeat(64) + '@' + 'd'.repeat(63) + '.example.com', DEFAULT_PII_TOGGLES).text).toBe('[EMAIL]')
+    const h = humanize('In conclusione, scrivi a mario.rossi@example.com per i dettagli.', { register: 'casual', level: 'strong', seed: 3 })
+    expect(h.text).toContain('mario.rossi@example.com')
+  })
+})

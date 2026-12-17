@@ -27,7 +27,8 @@ function mulberry32(seed: number) {
 // ---------- protection of code, URLs, emails, placeholders, numbers ----------
 const S0 = '\uE000'
 const S1 = '\uE001'
-const PROTECT_RE = /```[\s\S]*?```|`[^`\n]+`|(?:https?:\/\/|www\.)[^\s<>"'`]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\[[A-Z][A-Z/ ]*\]|\d+(?:[.,/:\-]\d+)*/g
+// The e-mail part has a left boundary and bounded parts so long tokens stay linear (see pii.ts EMAIL_RE).
+const PROTECT_RE = /```[\s\S]*?```|`[^`\n]+`|(?:https?:\/\/|www\.)[^\s<>"'`]+|(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}|\[[A-Z][A-Z/ ]*\]|\d+(?:[.,/:-]\d+)*/gu
 const SENT_RE = /\uE000\d+\uE001/g
 
 function protect(text: string): { text: string; store: string[] } {
