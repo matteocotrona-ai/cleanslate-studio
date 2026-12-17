@@ -8,6 +8,8 @@ import { humanize } from '../lib/text/humanize'
 import type { HumanizeLevel, HumanizeRegister } from '../lib/text/humanize'
 import { DEFAULT_LLM_CONFIG, llmRewrite } from '../lib/text/llm'
 import type { LlmConfig } from '../lib/text/llm'
+import { textRunKey, textStaleness } from '../lib/text/runState'
+import type { TextRunOptions } from '../lib/text/runState'
 import { saveFile } from '../lib/saveFile'
 import { useSession } from '../state/session'
 import DiffView from './DiffView'
@@ -45,9 +47,9 @@ const REGISTERS: [HumanizeRegister, string][] = [
   ['direct', 'Diretto'],
 ]
 const LEVELS: [HumanizeLevel, string][] = [
-  ['conservative', 'Prudente'],
+  ['conservative', 'Conservativo'],
   ['moderate', 'Moderato'],
-  ['strong', 'Deciso'],
+  ['strong', 'Marcato'],
 ]
 
 type Summary = { invisible: number | null; pii: number | null; humanize: number | null; llm: boolean }
@@ -79,7 +81,9 @@ export default function TextStudio() {
   const [seed, setSeed] = useState(0x5eed)
   const [llm, setLlm] = useState<LlmConfig>(DEFAULT_LLM_CONFIG)
   const [output, setOutput] = useState<string | null>(null)
-  const [outputFor, setOutputFor] = useState('')
+  /** Input and options of the run that produced `output`. */
+  const [lastRun, setLastRun] = useState<{ input: string; key: string } | null>(null)
+  const outputFor = lastRun?.input ?? ''
   const [summary, setSummary] = useState<Summary | null>(null)
   const [view, setView] = useState<'side' | 'diff'>('side')
   const [busy, setBusy] = useState(false)
@@ -95,15 +99,20 @@ export default function TextStudio() {
 
   const debouncedInput = useDebounced(input, 250)
   const empty = input.trim().length === 0
-  const stale = output !== null && outputFor !== input
+  const runOptions = (seedValue: number): TextRunOptions => ({
+    cleanOn, cleanOpts, piiOn, pii, humOn, register, level, seed: seedValue, llmEnabled: llm.enabled,
+  })
+  const staleness = output === null ? 'fresh' : textStaleness(lastRun, { input, options: runOptions(seed) })
+  const stale = staleness !== 'fresh'
   // Right after a run, "Prima" is exactly the text that was cleaned (no debounce lag).
-  const beforeText = output !== null && !stale ? outputFor : debouncedInput
+  const beforeText = output !== null && staleness !== 'input' ? outputFor : debouncedInput
   const before = useMemo(() => analyze(beforeText), [beforeText])
   const after = useMemo(() => (output === null ? null : analyze(output)), [output])
 
   const run = async (seedOverride?: number) => {
     if (empty || busy) return
     const src = input
+    const key = textRunKey(runOptions(seedOverride ?? seed))
     let t = src
     const s: Summary = { invisible: null, pii: null, humanize: null, llm: false }
     if (cleanOn) {
@@ -135,7 +144,7 @@ export default function TextStudio() {
     }
     if (!alive.current) return
     setOutput(t)
-    setOutputFor(src)
+    setLastRun({ input: src, key })
     setSummary(s)
     session.markText()
   }
@@ -159,6 +168,7 @@ export default function TextStudio() {
     try {
       setInput(await f.text())
       setOutput(null)
+      setLastRun(null)
     } catch {
       session.notify('Impossibile leggere il file come testo UTF-8.', 'error')
     }
@@ -330,7 +340,13 @@ export default function TextStudio() {
         {summary && (
           <p className="run-summary" role="status">
             {describe(summary)}
-            {stale && ' Il testo originale è cambiato: premi di nuovo "Pulisci testo".'}
+          </p>
+        )}
+        {output !== null && stale && (
+          <p className="alert alert-info stale-note" role="status" data-testid="text-stale">
+            {staleness === 'input'
+              ? 'Il testo originale è cambiato: premi di nuovo «Pulisci testo».'
+              : 'Impostazioni cambiate dopo la pulizia: il risultato non le applica ancora. Premi di nuovo «Pulisci testo» prima di copiarlo o scaricarlo.'}
           </p>
         )}
 
