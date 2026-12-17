@@ -1,6 +1,6 @@
 import { clampOptions, PRESETS } from '../lib/image/presets'
 import type { PixelOptions, PresetId } from '../lib/image/presets'
-import { readStored, writeStored } from './session'
+import { readStored, writeStored } from './storage'
 
 export type ImageSettings = {
   /** Lossless metadata removal only (default). Off = canvas re-encode with anti-recognition options. */
@@ -15,8 +15,9 @@ export const DEFAULT_IMAGE_SETTINGS: ImageSettings = {
   pixelIntact: true,
   keepOrientation: true,
   keepICC: false,
-  preset: 'balanced',
-  pixel: PRESETS.balanced,
+  // When Pixel intatti is turned off, start gently: 'light' keeps the default quality 0.92.
+  preset: 'light',
+  pixel: PRESETS.light,
 }
 
 const KEY = 'cleanslate.imageSettings.v1'
@@ -53,4 +54,15 @@ export function loadImageSettings(): ImageSettings {
 
 export function saveImageSettings(s: ImageSettings): void {
   writeStored(KEY, JSON.stringify(s))
+}
+
+/**
+ * Identifies the settings that change the output file. Options that do not apply in a mode are
+ * left out, so toggling them does not mark a result as out of date.
+ */
+export function settingsKey(s: ImageSettings, format?: string): string {
+  const lossless = s.pixelIntact && format !== 'heic'
+  if (lossless) return JSON.stringify({ m: 'lossless', o: s.keepOrientation, icc: s.keepICC })
+  if (s.pixelIntact) return JSON.stringify({ m: 'heic', icc: s.keepICC })
+  return JSON.stringify({ m: 'render', icc: s.keepICC, p: s.pixel })
 }

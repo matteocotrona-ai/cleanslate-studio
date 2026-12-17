@@ -75,6 +75,9 @@ try {
       check(await page.getByTestId('verify-badge').isVisible(), 'verification badge visible')
       check(await page.getByText('Pixel identici: sì').isVisible(), 'pixels identical')
       check(await page.getByRole('button', { name: 'Scarica foto pulita' }).isVisible(), 'download button visible')
+      const c2paChip = page.locator('.risk', { hasText: 'Content Credentials (C2PA) presenti' })
+      check(await c2paChip.getByText('Rimosso', { exact: true }).isVisible(), 'C2PA chip shows Rimosso')
+      check(await page.getByTestId('gps-row').getByText('Rimosso', { exact: true }).isVisible(), 'GPS chip shows Rimosso')
       const slider = page.getByRole('slider', { name: 'Confronto prima e dopo' })
       await slider.focus()
       await page.keyboard.press('Home')
@@ -86,10 +89,18 @@ try {
       if (vp.name === 'desktop' && theme === THEMES[0]) {
         // Anti-recognition (canvas) path, then back to the default.
         await page.getByRole('switch', { name: 'Pixel intatti' }).click()
+        check(await page.getByTestId('stale-note').isVisible(), 'stale note after switching Pixel intatti off')
+        check(await page.getByText('Da aggiornare').isVisible(), 'stale chip in the queue')
         await page.getByRole('radio', { name: 'Massimo' }).click()
         await page.getByRole('button', { name: 'Pulisci di nuovo' }).click()
         await page.getByText('Ricodificati', { exact: true }).waitFor({ timeout: 15_000 })
         check(await page.getByTestId('verify-badge').isVisible(), 'canvas path verified')
+        check(!(await page.getByTestId('stale-note').isVisible()), 'stale note gone after re-cleaning')
+        await page.getByText(/^Blocchi del file/).click()
+        const blocks = page.locator('.blocks tbody')
+        const reenc = await blocks.getByText('Rimosso (ricodificata)').count()
+        const kept = await blocks.getByText('Mantenuto', { exact: true }).count()
+        check(reenc >= 5 && kept === 0, `block table in re-encode mode: ${reenc} removed, ${kept} kept`)
         await page.screenshot({ path: path.join(SHOTS, `${tag}-2b-anti.png`), fullPage: true })
         await page.getByRole('switch', { name: 'Pixel intatti' }).click()
       }

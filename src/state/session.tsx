@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { readStored, writeStored } from './storage'
 
 export type Theme = 'dark' | 'light'
 export type ToastKind = 'info' | 'ok' | 'error'
@@ -27,22 +28,6 @@ type SessionValue = {
 const SessionContext = createContext<SessionValue | null>(null)
 
 const THEME_KEY = 'cleanslate.theme'
-
-export function readStored(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-export function writeStored(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    /* storage unavailable (sandbox, private mode): settings stay for this visit only */
-  }
-}
 
 function initialTheme(): Theme {
   const stored = readStored(THEME_KEY)

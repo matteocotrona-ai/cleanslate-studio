@@ -32,32 +32,33 @@ export function isArtifactHost(): boolean {
   return !!host()
 }
 
-function resolveDownloads(): Promise<Downloads | null> {
+type Resolved = { dl: Downloads | null; timedOut: boolean }
+
+function resolveDownloads(): Promise<Resolved> {
   const h = host()
-  if (!h || typeof h.use !== 'function') return Promise.resolve(null)
-  if (cached) return cached
-  const attempt = new Promise<Downloads | null>((resolve) => {
-    const timer = setTimeout(() => resolve(null), CAPABILITY_TIMEOUT_MS)
+  if (!h || typeof h.use !== 'function') return Promise.resolve({ dl: null, timedOut: false })
+  if (cached) return cached.then((dl) => ({ dl, timedOut: false }))
+  const attempt = new Promise<Resolved>((resolve) => {
+    const timer = setTimeout(() => resolve({ dl: null, timedOut: true }), CAPABILITY_TIMEOUT_MS)
     Promise.resolve()
       .then(() => h.use!('downloads'))
       .then(
         (dl) => {
           clearTimeout(timer)
           const ok = !!dl && typeof (dl as Downloads).save === 'function'
-          resolve(ok ? (dl as Downloads) : null)
+          resolve({ dl: ok ? (dl as Downloads) : null, timedOut: false })
         },
         () => {
           clearTimeout(timer)
-          resolve(null)
+          resolve({ dl: null, timedOut: false })
         },
       )
   })
   // Cache only a success: a timeout may simply mean the host was still starting up.
-  cached = attempt.then((dl) => {
-    if (!dl) cached = null
-    return dl
+  return attempt.then((r) => {
+    if (r.dl) cached = Promise.resolve(r.dl)
+    return r
   })
-  return cached
 }
 
 function mimeFor(filename: string): string {
@@ -98,8 +99,12 @@ const MESSAGES: Record<string, string> = {
  * or 'fallback' (classic browser download). Rejects with SaveError carrying an Italian message.
  */
 export async function saveFile(filename: string, data: SaveData): Promise<SaveOutcome> {
-  const dl = await resolveDownloads()
+  const { dl, timedOut } = await resolveDownloads()
   if (!dl) {
+    // Inside the artifact sandbox <a download> is blocked: falling back would fail silently.
+    if (timedOut && isArtifactHost()) {
+      throw new SaveError('unavailable', 'Salvataggio non ancora pronto: riprova tra qualche secondo.')
+    }
     anchorDownload(filename, data)
     return 'fallback'
   }

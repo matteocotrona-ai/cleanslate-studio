@@ -27,6 +27,7 @@ describe('image pipeline', () => {
       const out = await cleanLossless(src, DEFAULT_STRIP_OPTIONS)
       expect(out.verify.ok).toBe(true)
       expect(out.pixelsIdentical).toBe(true)
+      expect(out.signalsAfter).toEqual([])
       expect(out.metaAfter.gps).toBeUndefined()
       expect(privateFieldCount(out.metaAfter)).toBeLessThan(privateFieldCount(before.meta) || 1)
       const c = countByCategory(out.blocksAfter)

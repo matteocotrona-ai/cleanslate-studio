@@ -53,3 +53,37 @@ describe('saveFile fallback', () => {
     expect(await saveFile('x.zip', new Uint8Array([0]))).toBe('fallback')
   })
 })
+
+describe('saveFile capability timeout', () => {
+  it('throws "unavailable" inside the artifact instead of a blocked <a download>', async () => {
+    vi.useFakeTimers()
+    try {
+      const createElement = vi.fn()
+      vi.stubGlobal('window', { claude: { use: () => new Promise(() => {}) } })
+      vi.stubGlobal('document', { createElement, body: { appendChild: vi.fn() } })
+      const p = saveFile('a-clean.jpg', new Uint8Array([1]))
+      const assertion = expect(p).rejects.toMatchObject({ code: 'unavailable', message: expect.stringMatching(/riprova/) })
+      await vi.advanceTimersByTimeAsync(4000)
+      await assertion
+      expect(createElement).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('retries the capability after a timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      const save = vi.fn().mockResolvedValue(undefined)
+      const use = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue({ save })
+      vi.stubGlobal('window', { claude: { use } })
+      const first = saveFile('a.txt', 'x').catch((e) => e)
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(await first).toBeInstanceOf(SaveError)
+      expect(await saveFile('a.txt', 'x')).toBe('saved')
+      expect(use).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

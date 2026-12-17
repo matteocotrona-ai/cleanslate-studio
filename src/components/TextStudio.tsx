@@ -84,6 +84,14 @@ export default function TextStudio() {
   const [view, setView] = useState<'side' | 'diff'>('side')
   const [busy, setBusy] = useState(false)
   const outRef = useRef<HTMLTextAreaElement>(null)
+  // False after "Svuota memoria" unmounts this studio: a pending LLM reply must not count or render.
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   const debouncedInput = useDebounced(input, 250)
   const empty = input.trim().length === 0
@@ -119,11 +127,13 @@ export default function TextStudio() {
         t = await llmRewrite(t, llm, { register, level })
         s.llm = true
       } catch (e) {
+        if (!alive.current) return
         session.notify(`Riscrittura LLM non riuscita: ${(e as Error).message}. Mostro il risultato dei passi locali.`, 'error')
       } finally {
-        setBusy(false)
+        if (alive.current) setBusy(false)
       }
     }
+    if (!alive.current) return
     setOutput(t)
     setOutputFor(src)
     setSummary(s)

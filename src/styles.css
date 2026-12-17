@@ -1004,11 +1004,14 @@ dialog.confirm p {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.risk-strip.is-cleaned .risk {
+.risk.is-removed {
   border-left-color: var(--proof);
 }
-.risk-strip.is-cleaned .risk-label {
+.risk.is-removed .risk-label {
   color: var(--chalk);
+}
+.risk .tag {
+  margin-left: 0;
 }
 .coords {
   font-size: 14px;

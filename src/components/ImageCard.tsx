@@ -6,6 +6,8 @@ import type { ImageItem } from './useImageQueue'
 
 type Props = {
   item: ImageItem
+  /** settingsKey() of the current settings for this item: differs from the result's when it is out of date. */
+  currentKey: string
   onClean: () => void
   onDownload: () => void
   onRemove: () => void
@@ -19,10 +21,11 @@ const STATUS_IT = {
   error: 'Errore',
 } as const
 
-export default function ImageCard({ item, onClean, onDownload, onRemove }: Props) {
+export default function ImageCard({ item, currentKey, onClean, onDownload, onRemove }: Props) {
   const a = item.analysis
   const r = item.result
   const busy = item.status === 'cleaning' || item.status === 'reading'
+  const stale = !!r && item.status !== 'cleaning' && r.settingsKey !== currentKey
 
   return (
     <article className="image-card" aria-labelledby={`${item.id}-title`} aria-busy={busy}>
@@ -70,6 +73,13 @@ export default function ImageCard({ item, onClean, onDownload, onRemove }: Props
             </ul>
           )}
 
+          {stale && (
+            <p className="alert alert-info stale-note" role="status" data-testid="stale-note">
+              Impostazioni cambiate dopo la pulizia: premi «Pulisci di nuovo» per applicarle. Il file da scaricare
+              è ancora quello pulito con le impostazioni precedenti.
+            </p>
+          )}
+
           <BeforeAfter item={item} />
 
           <section className="meta-section" aria-labelledby={`${item.id}-meta`}>
@@ -77,7 +87,7 @@ export default function ImageCard({ item, onClean, onDownload, onRemove }: Props
             <MetadataGroups meta={a.meta} after={r?.metaAfter} />
           </section>
 
-          <BlockTable blocks={a.blocks} removed={r?.removed} />
+          <BlockTable blocks={a.blocks} removed={r?.removed} reencoded={r?.mode === 'render'} />
         </>
       )}
     </article>
@@ -86,35 +96,51 @@ export default function ImageCard({ item, onClean, onDownload, onRemove }: Props
 
 function RiskStrip({ item }: { item: ImageItem }) {
   const a = item.analysis!
+  const r = item.result
   const gps = a.meta.gps
-  const sensitive = a.meta.groups.flatMap((g) => g.fields).filter((f) => f.sensitive && !f.key.startsWith('gps.'))
-  const cleaned = !!item.result
+  const isPersonal = (key: string, sensitive: boolean) => sensitive && !key.startsWith('gps.')
+  const sensitive = a.meta.groups.flatMap((g) => g.fields).filter((f) => isPersonal(f.key, f.sensitive))
   if (!gps && a.signals.length === 0 && sensitive.length === 0) {
     return <p className="risk-none">Nessun dato di posizione, firma AI o dato personale evidente trovato.</p>
   }
+  const signalLeft = new Set(r?.signalsAfter.map((s) => s.id))
+  const personalLeft = !!r && r.metaAfter.groups.some((g) => g.fields.some((f) => isPersonal(f.key, f.sensitive)))
   return (
-    <ul className={`risk-strip ${cleaned ? 'is-cleaned' : ''}`} aria-label="Dati sensibili trovati">
-      {gps && <GpsRow lat={gps.lat} lon={gps.lon} alt={gps.alt} cleaned={cleaned && !item.result!.metaAfter.gps} />}
-      {a.signals.map((s) => (
-        <li key={s.id} className={`risk risk-${s.severity}`}>
-          <span className="risk-label">{s.label}</span>
-          {s.detail && <span className="risk-detail">{s.detail}</span>}
-        </li>
-      ))}
+    <ul className="risk-strip" aria-label="Dati sensibili trovati">
+      {gps && <GpsRow lat={gps.lat} lon={gps.lon} alt={gps.alt} state={!r ? 'found' : r.metaAfter.gps ? 'left' : 'removed'} />}
+      {a.signals.map((s) => {
+        const state = !r ? 'found' : signalLeft.has(s.id) ? 'left' : 'removed'
+        return (
+          <li key={s.id} className={`risk risk-${s.severity} is-${state}`}>
+            <span className="risk-label">{s.label}</span>
+            {s.detail && <span className="risk-detail">{s.detail}</span>}
+            <StateTag state={state} />
+          </li>
+        )
+      })}
       {sensitive.length > 0 && (
-        <li className="risk risk-medium">
+        <li className={`risk risk-medium is-${!r ? 'found' : personalLeft ? 'left' : 'removed'}`}>
           <span className="risk-label">Dati personali nei metadati</span>
           <span className="risk-detail">{[...new Set(sensitive.map((f) => f.label))].slice(0, 5).join(', ')}</span>
+          <StateTag state={!r ? 'found' : personalLeft ? 'left' : 'removed'} plural />
         </li>
       )}
     </ul>
   )
 }
 
-function GpsRow({ lat, lon, alt, cleaned }: { lat: number; lon: number; alt?: number; cleaned: boolean }) {
+type RiskState = 'found' | 'removed' | 'left'
+
+function StateTag({ state, plural }: { state: RiskState; plural?: boolean }) {
+  if (state === 'removed') return <span className="tag tag-proof">{plural ? 'Rimossi' : 'Rimosso'}</span>
+  if (state === 'left') return <span className="tag tag-leak">Ancora presente</span>
+  return null
+}
+
+function GpsRow({ lat, lon, alt, state }: { lat: number; lon: number; alt?: number; state: RiskState }) {
   const f = formatGps(lat, lon)
   return (
-    <li className="risk risk-high risk-gps" data-testid="gps-row">
+    <li className={`risk risk-high risk-gps is-${state}`} data-testid="gps-row">
       <span className="risk-label">Posizione GPS</span>
       <span className="risk-detail">
         <span className="coords">{f.decimal}</span>
@@ -124,7 +150,7 @@ function GpsRow({ lat, lon, alt, cleaned }: { lat: number; lon: number; alt?: nu
       <a className="link" href={osmUrl(lat, lon)} target="_blank" rel="noreferrer">
         Apri su OpenStreetMap
       </a>
-      {cleaned && <span className="tag tag-proof">Rimossa</span>}
+      <StateTag state={state} />
     </li>
   )
 }

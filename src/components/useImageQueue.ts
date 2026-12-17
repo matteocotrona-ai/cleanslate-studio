@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   analyzeImage, cleanFileName, cleanLossless, finishEncoded, LARGE_PIXELS, MAX_INPUT_BYTES, MIME_BY_FORMAT,
   TOO_LARGE_MESSAGE, UNSUPPORTED_MESSAGE,
@@ -6,6 +6,7 @@ import {
 import type { CleanOutput, ImageAnalysis } from '../lib/image/pipeline'
 import { detectFormat } from '../lib/image/inspect'
 import { renderClean } from '../lib/image/render'
+import { settingsKey } from '../state/imageSettings'
 import type { ImageSettings } from '../state/imageSettings'
 import { useSession } from '../state/session'
 
@@ -18,6 +19,8 @@ export type ImageResult = CleanOutput & {
   fileName: string
   mode: 'lossless' | 'render'
   notes: string[]
+  /** settingsKey() of the settings that produced this file. */
+  settingsKey: string
 }
 
 export type ImageItem = {
@@ -68,6 +71,15 @@ export function useImageQueue() {
   const [items, setItems] = useState<ImageItem[]>([])
   const itemsRef = useRef(items)
   itemsRef.current = items
+  // False once this studio unmounts ("Svuota memoria"): work still in flight must drop its results.
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      itemsRef.current = []
+    }
+  }, [])
 
   const update = useCallback((id: string, patch: Partial<ImageItem> | ((it: ImageItem) => Partial<ImageItem>)) => {
     setItems((list) => list.map((it) => (it.id === id ? { ...it, ...(typeof patch === 'function' ? patch(it) : patch) } : it)))
@@ -91,6 +103,7 @@ export function useImageQueue() {
         void (async () => {
           try {
             const bytes = new Uint8Array(await file.arrayBuffer())
+            if (!alive.current) return
             const format = detectFormat(bytes)
             if (!format) throw new Error(UNSUPPORTED_MESSAGE)
             const analysis = await analyzeImage(bytes)
@@ -99,6 +112,7 @@ export function useImageQueue() {
             if (width && height && width * height > LARGE_PIXELS) notes.push(LARGE_NOTE)
             if (analysis.truncated) notes.push("Il file sembra troncato: manca la fine dell'immagine.")
             notes.push(...analysis.meta.warnings)
+            if (!alive.current) return
             const srcUrl = session.trackUrl(
               URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: MIME_BY_FORMAT[format] })),
             )
@@ -109,7 +123,7 @@ export function useImageQueue() {
             }
             update(item.id, { status: 'ready', bytes, analysis, srcUrl, notes })
           } catch (e) {
-            update(item.id, { status: 'error', error: readError(e) })
+            if (alive.current) update(item.id, { status: 'error', error: readError(e) })
           }
         })()
       })
@@ -159,6 +173,7 @@ export function useImageQueue() {
           out = await finishEncoded(encoded, stripOpts)
           mode = 'render'
         }
+        if (!alive.current) return
         const mime = MIME_BY_FORMAT[out.format]
         const blob = new Blob([out.bytes as Uint8Array<ArrayBuffer>], { type: mime })
         const url = session.trackUrl(URL.createObjectURL(blob))
@@ -170,12 +185,15 @@ export function useImageQueue() {
         session.releaseUrl(still.result?.url)
         update(id, (it) => ({
           status: 'clean',
-          result: { ...out, blob, url, mime, fileName: cleanFileName(item.name, mime), mode, notes },
+          result: {
+            ...out, blob, url, mime, fileName: cleanFileName(item.name, mime), mode, notes,
+            settingsKey: settingsKey(settings, analysis.format),
+          },
           wipeKey: it.wipeKey + 1,
         }))
         session.markPhoto(id)
       } catch (e) {
-        update(id, { status: 'error', error: readError(e) })
+        if (alive.current) update(id, { status: 'error', error: readError(e) })
       }
     },
     [session, update],
@@ -185,6 +203,7 @@ export function useImageQueue() {
     async (settings: ImageSettings) => {
       // Sequential on purpose: one decoded image in memory at a time.
       for (const it of itemsRef.current) {
+        if (!alive.current) break
         if (it.status === 'ready' || it.status === 'clean') await clean(it.id, settings)
       }
     },

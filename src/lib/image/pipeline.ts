@@ -46,6 +46,8 @@ export type CleanOutput = {
   blocksAfter: Block[]
   verify: { ok: boolean; residual: Block[] }
   metaAfter: MetaReport
+  /** AI/provenance signals still detectable in the output (should be empty). */
+  signalsAfter: AiSignal[]
   /** null when pixels were re-encoded on purpose. */
   pixelsIdentical: boolean | null
 }
@@ -61,7 +63,9 @@ export async function cleanLossless(bytes: Uint8Array, opts: StripOptions): Prom
   const metaAfter = await readMetadata(res.bytes)
   const blocksAfter = inspect(res.bytes).blocks
   const pixelsIdentical = sameChunks(imageDataFingerprint(bytes), imageDataFingerprint(res.bytes))
+  const signalsAfter = detectAiSignals(res.bytes, blocksAfter, metaAfter)
   return {
+    signalsAfter,
     bytes: res.bytes,
     format: inspect(res.bytes).format,
     removed: res.removed,

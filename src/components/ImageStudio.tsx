@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { buildZip } from '../lib/zip'
 import { saveFile } from '../lib/saveFile'
 import { loadImageSettings, saveImageSettings } from '../state/imageSettings'
+import { settingsKey } from '../state/imageSettings'
 import type { ImageSettings } from '../state/imageSettings'
 import { useSession } from '../state/session'
 import ImageCard from './ImageCard'
@@ -149,7 +150,11 @@ export default function ImageStudio({ active }: { active: boolean }) {
                       {it.wipeKey > 0 && <span key={it.wipeKey} className="wipe-band" />}
                     </span>
                     <span className="queue-name">{it.name}</span>
-                    <span className={`chip chip-${it.status}`}>{QUEUE_STATUS[it.status]}</span>
+                    {it.result && it.status === 'clean' && it.result.settingsKey !== settingsKey(settings, it.analysis?.format) ? (
+                      <span className="chip chip-ready">Da aggiornare</span>
+                    ) : (
+                      <span className={`chip chip-${it.status}`}>{QUEUE_STATUS[it.status]}</span>
+                    )}
                   </button>
                 </li>
               ))}
@@ -175,6 +180,7 @@ export default function ImageStudio({ active }: { active: boolean }) {
           <ImageCard
             key={current.id}
             item={current}
+            currentKey={settingsKey(settings, current.analysis?.format)}
             onClean={() => void clean(current.id, settings)}
             onDownload={() => void download(current)}
             onRemove={() => onRemove(current.id)}

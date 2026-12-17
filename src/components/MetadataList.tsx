@@ -53,8 +53,14 @@ export function MetadataGroups({ meta, after }: Props) {
 const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(6, '0')}`
 
 /** The file's raw blocks, with byte offsets; after cleaning, which ones were removed. */
-export function BlockTable({ blocks, removed }: { blocks: Block[]; removed?: Block[] }) {
+export function BlockTable({ blocks, removed, reencoded }: { blocks: Block[]; removed?: Block[]; reencoded?: boolean }) {
+  // Lossless: `removed` lists blocks of this very file. Re-encoded: the output is a new file,
+  // so every original block is gone (the image data was redrawn, not copied).
   const removedAt = new Set(removed?.map((b) => b.offset))
+  const outcome = (b: Block): { gone: boolean; text: string } => {
+    if (reencoded) return b.category === 'image' ? { gone: false, text: 'Ricodificato' } : { gone: true, text: 'Rimosso (ricodificata)' }
+    return removedAt.has(b.offset) ? { gone: true, text: 'Rimosso' } : { gone: false, text: 'Mantenuto' }
+  }
   return (
     <details className="blocks">
       <summary>Blocchi del file ({blocks.length})</summary>
@@ -71,7 +77,7 @@ export function BlockTable({ blocks, removed }: { blocks: Block[]; removed?: Blo
           </thead>
           <tbody>
             {blocks.map((b) => {
-              const gone = removedAt.has(b.offset)
+              const { gone, text } = outcome(b)
               return (
                 <tr key={b.offset} className={gone ? 'is-gone' : ''}>
                   <td>
@@ -81,7 +87,7 @@ export function BlockTable({ blocks, removed }: { blocks: Block[]; removed?: Blo
                   <td>{CATEGORY_IT[b.category]}</td>
                   <td className="mono">{hex(b.offset)}</td>
                   <td className="num">{formatBytes(b.length)}</td>
-                  {removed && <td>{gone ? 'Rimosso' : 'Mantenuto'}</td>}
+                  {removed && <td>{text}</td>}
                 </tr>
               )
             })}
