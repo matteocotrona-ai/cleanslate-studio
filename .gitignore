@@ -1,3 +1,6 @@
 .superpowers/
 node_modules/
 dist/
+*.tsbuildinfo
+smoke-shots/
+dist-single/
